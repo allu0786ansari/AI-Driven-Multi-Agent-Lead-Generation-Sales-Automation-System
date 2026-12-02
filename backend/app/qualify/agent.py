@@ -135,6 +135,11 @@ def process_message(
     became_hot = lead.status == LeadStatus.HOT and old_status != LeadStatus.HOT
     if became_hot:
         queue_stage(session, lead, "qualified")  # tell Meta (Week 6, when enabled)
+    if lead.sourced_by_user_id and lead.status in (LeadStatus.WARM, LeadStatus.HOT):
+        # Week 8 (D-046): a lead from a salesperson's own link qualified - by the scoring, never by hand.
+        from app.services.credits import CreditService
+
+        CreditService(session, lead.business_id).lead_qualified(lead)
 
     question = next_question(slots, config)
     lead.qualify_slots = slots.model_dump(mode="json")

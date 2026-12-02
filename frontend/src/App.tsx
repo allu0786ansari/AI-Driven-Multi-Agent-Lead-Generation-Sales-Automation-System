@@ -15,6 +15,7 @@ import { Inbox, NoLeadSelected } from "./pages/Inbox";
 import { LeadPane } from "./pages/lead/LeadPane";
 import { Login } from "./pages/Login";
 import { Products } from "./pages/Products";
+import { Performance, TeamPerformance } from "./pages/Performance";
 import { Settings } from "./pages/Settings";
 import { Team } from "./pages/Team";
 
@@ -61,10 +62,48 @@ export default function App() {
                   <Route path=":leadId" element={<LeadPane />} />
                 </Route>
                 <Route path="/alerts" element={<Alerts />} />
-                <Route path="/analytics" element={<Analytics />} />
+                <Route
+                  path="/analytics"
+                  element={
+                    <Guard permission="analytics.view">
+                      <Analytics />
+                    </Guard>
+                  }
+                />
                 <Route path="/products" element={<Products />} />
-                <Route path="/settings" element={<Settings />} />
+                <Route
+                  path="/settings"
+                  element={
+                    <Guard permission="settings.view">
+                      <Settings />
+                    </Guard>
+                  }
+                />
                 <Route path="/account" element={<Account />} />
+                <Route
+                  path="/me"
+                  element={
+                    <Guard permission="performance.own">
+                      <Performance />
+                    </Guard>
+                  }
+                />
+                <Route
+                  path="/performance"
+                  element={
+                    <Guard permission="performance.team">
+                      <TeamPerformance />
+                    </Guard>
+                  }
+                />
+                <Route
+                  path="/performance/:userId"
+                  element={
+                    <Guard permission="performance.team">
+                      <Performance />
+                    </Guard>
+                  }
+                />
                 <Route
                   path="/team"
                   element={

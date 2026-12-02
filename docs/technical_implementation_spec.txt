@@ -1,8 +1,35 @@
 TECHNICAL IMPLEMENTATION SPECIFICATION
 AI-Driven Multi-Agent Lead Generation & Sales Automation System
 ==================================================================
-Revision 9 - 2 December 2026 (Week 7 build - Phase 2 begins)
+Revision 10 - 3 December 2026 (Week 8 build - lead ownership and credits)
 (Companion document to: project_proposal_ai_lead_gen_agent.txt)
+
+
+REVISION 10 NOTES (Week 8 build - see docs/DECISIONS.md D-045 to D-048
+and docs/credit_policy.md)
+----------------------------------------------------------------
+- Agreed with the stakeholder: admins give out new leads (no automatic
+  round-robin), limited by each salesperson's open-lead capacity;
+  salespeople bring their own customers through a personal WhatsApp
+  link / QR code; each salesperson earns credits by fixed rules that
+  nobody can change by hand; separate performance pages for each
+  salesperson and for admins. This replaces the Week 8 plan of
+  Revision 9 (Section 5).
+- Section 1: AssignmentService, CreditService (one class per credit
+  rule), PerformanceService, NotificationService, LeadRepository
+  (owner-scoped). Python package segno (QR codes).
+- Section 3.2: salespeople lose analytics.view, settings.view and
+  nurture.view; new permissions leads.view_all, leads.assign,
+  performance.own, performance.team. New routes: assign, assignees,
+  performance, credit policy, own link and QR, assignment settings,
+  new link code. Lead rows carry owner and source; view=unassigned.
+  Alerts and live updates are limited to the leads a person may see.
+- Section 4.1: assigned_to (free text) replaced by assigned_user_id,
+  assigned_at, sourced_by_user_id, closed_at; source "referral".
+- Section 4.13-4.15 (new): lead_assignments, credit_entries,
+  notification_reads; users gain referral_code and max_open_leads;
+  messages gain sent_by_user_id.
+- Section 11: ownership, credit ledger and assignment rules.
 
 
 REVISION 9 NOTES (Week 7 build, first week of Phase 2 - see
@@ -196,6 +223,11 @@ Code design (Rev 9):   Layered: app/domain (roles, permissions, Principal,
                        errors), app/repositories (business-scoped data
                        access), app/services (rules, permissions, audit),
                        thin routes. docs/architecture.md (D-043)
+                       Rev 10: LeadRepository (owner-scoped),
+                       AssignmentService, CreditService with one class
+                       per credit rule (CreditRule / CreditPolicy),
+                       PerformanceService, NotificationService. QR codes:
+                       segno.
 Hosting (prototype):   One always-on machine running backend + Ollama.
                        Do not use free tiers that sleep when idle.
 Packaging (Rev 8):     Docker image (multi-stage: dashboard built with
@@ -329,8 +361,10 @@ Logging:               Structured JSON logs with a per-lead trace ID;
 3.2 Frontend-facing API (dashboard -> backend)
   Every route below except login, me, password and health requires a
   named permission (Rev 9, D-043): Admin has all; Salesperson has
-  leads.view, leads.work, catalog.view, templates.view, nurture.view,
-  settings.view, analytics.view, notifications. Others get 403.
+  leads.view (own leads only), leads.work, catalog.view,
+  templates.view, notifications, performance.own (Rev 10, D-045).
+  Others get 403. Admin-only: leads.view_all, leads.assign,
+  performance.team, analytics, settings, team, audit.
 
   POST /api/auth/login
       - OAuth2 password form (username = email, password) -> JWT (with
@@ -359,6 +393,44 @@ Logging:               Structured JSON logs with a per-lead trace ID;
   GET  /api/audit?action=&actor_user_id=&before=&limit=   (Rev 9, audit.view)
       - Audit entries, newest first (Section 4.12)
 
+  Team (Rev 10): members also have referral_code, max_open_leads (null =
+  business default) and open_leads. PATCH accepts max_open_leads (null
+  clears it). Deactivating a salesperson or making them an admin puts
+  their open leads back in the Unassigned queue.
+  POST   /api/team/{user_id}/referral-code   (Rev 10, team.manage)
+      - A new link code; the old link and QR stop attributing leads
+
+  Lead ownership and performance (Rev 10, D-045 - D-047,
+  docs/credit_policy.md):
+  POST /api/leads/{lead_id}/assign         (leads.assign)
+      - {user_id | null, note}: give the lead to an active salesperson,
+        move it, or put it back in the queue (null). 409 if the
+        salesperson is at their open-lead limit; 422 for an admin, an
+        inactive person or an erased lead. Recorded in lead_assignments,
+        lead_activity and the audit log (lead.assigned); the salesperson
+        gets a lead_assigned alert (dashboard only).
+  GET  /api/leads-assignees                (leads.assign)
+      - Active salespeople with open_leads, limit, has_room and
+        suggested (true for the one with the most room left)
+  GET  /api/performance/me?days=7|30|90    (performance.own)
+  GET  /api/performance/users/{user_id}?days=  (performance.team)
+      - person: credits (period and all time), rank among active
+        salespeople, leads received (from an admin / own link), own-link
+        leads qualified, won, lost, win rate, first reply (median, % in
+        5 / 60 min, waiting), open leads and limit; credit statement
+  GET  /api/performance/team?days=         (performance.team)
+      - people ranked by credits, totals, and the Unassigned queue
+        (count, oldest waiting, median minutes to assign)
+  GET  /api/credits/policy
+      - The rules in force (version, points, wording)
+  GET  /api/performance/me/referral        (performance.own)
+      - The salesperson's code, wa.me link and prefilled message (link is
+        null until WHATSAPP_DISPLAY_NUMBER is set)
+  GET  /api/performance/me/referral/qr.svg (performance.own)
+  GET/PUT /api/settings/assignment         (settings.view / .manage)
+      - {max_open_leads (default 15), work_from_hour (10),
+        work_until_hour (19)}; every change is audited
+
   GET  /api/health                       (no auth; ?deep=true checks LLM)
       - Database status, LLM provider, registered event handlers,
         last_backup (time of the newest backup), meta_feedback (on/off)
@@ -383,9 +455,14 @@ Logging:               Structured JSON logs with a per-lead trace ID;
         interest and summary. limit/offset; newest activity first.
       - Each row also has the last message (text, direction, sender,
         channel, time), unread alert count and assigned_to (Rev 6)
+      - Rev 10: a salesperson gets only the leads they own. view=
+        unassigned (admins): open, unowned, not erased. owner=<user_id>
+        (admins). Rows carry assigned_user_id, assigned_to (the owner's
+        name), assigned_at, sourced_by_user_id, sourced_by.
 
   GET  /api/leads/counts                         (Rev 6)
-      - {needs_you, open, closed, all} for the inbox tabs
+      - {needs_you, open, closed, all} for the inbox tabs; Rev 10 adds
+        unassigned and per-status counts, for the leads you can see
 
   GET  /api/leads/{lead_id}
       - Full lead detail: contact info, source and ad attribution, consent
@@ -394,10 +471,12 @@ Logging:               Structured JSON logs with a per-lead trace ID;
       - Rev 6: activity (lead_activity rows), reply_options per channel
         {channel, free_text, free_text_until, templates_allowed, reason},
         default_channel, opted_out_at
+      - Rev 10: assignments (owner history), credits (entries on this
+        lead), hot/warm thresholds
 
   PATCH /api/leads/{lead_id}
       - Update lead status manually (Contacted / Converted / Lost), and
-        assigned_to / name (Rev 6). Converted or lost clears the nurture
+        name (Rev 6; the owner changes only through /assign - Rev 10). Converted or lost clears the nurture
         schedule. Each change is recorded in lead_activity. Status changes
         are queued for the Meta feedback worker (stretch).
 
@@ -595,6 +674,7 @@ BusinessScopedRepository, which applies the filter to every query.
   preferred_channel       - whatsapp | instagram | messenger
   language                - detected language of the lead's messages
   source                  - ctwa_ad | ad_form | comment | dm | website_chat
+                            | referral (a salesperson's own link - Rev 10)
   source_detail           - free text for traceability
   meta_lead_id            - Lead Ads leadgen ID (needed for Meta feedback)
   ad_id                   - ad that produced the lead
@@ -610,7 +690,12 @@ BusinessScopedRepository, which applies the filter to every query.
   score_rationale         - short explanation of the score
   status                  - new | hot | warm | cold | contacted | converted
                             | lost
-  assigned_to             - salesperson identifier
+  assigned_user_id        - the salesperson who owns it (Rev 10; was the
+                            free-text assigned_to); null = Unassigned
+  assigned_at             - when it was given to them (Rev 10)
+  sourced_by_user_id      - whose own WhatsApp link brought the customer;
+                            set once, never changed (Rev 10)
+  closed_at               - when it was marked converted or lost (Rev 10)
   is_human_takeover       - boolean; blocks automated sends when true
   conversation_summary    - short LLM-generated summary
   whatsapp_opt_in         - boolean
@@ -696,7 +781,7 @@ BusinessScopedRepository, which applies the filter to every query.
 
 4.9 notifications (Rev 5, D-019)
   notification_id, business_id, lead_id, kind (hot_lead | handoff |
-  customer_replied | message_failed - Rev 8), title, body, idempotency_key (unique), status
+  customer_replied | message_failed - Rev 8 | lead_assigned - Rev 10), title, body, idempotency_key (unique), status
   (queued | sent | logged | failed), channels_sent (JSON list), attempts,
   next_attempt_at, error, read_at (set when the salesperson opens the
   lead or the Alerts page - Rev 6), created_at, sent_at.
@@ -731,6 +816,27 @@ BusinessScopedRepository, which applies the filter to every query.
     lead.erased, nurture.run), target_type, target_id, detail (JSON, never
     a password), ip, created_at.
   lead_activity gains actor_user_id (who did it).
+
+4.13 lead_assignments (Rev 10, D-045) - append-only owner history
+  assignment_id, business_id, lead_id, from_user_id, to_user_id (null =
+  back to the queue), assigned_by_user_id (null = the system), reason
+  (manual | reassign | unassign | referral | owner_deactivated |
+  owner_not_salesperson | migrated), note, created_at.
+  users gain referral_code (unique, 6 characters, salespeople only) and
+  max_open_leads (null = the business default). messages gain
+  sent_by_user_id (who sent a manual message).
+
+4.14 credit_entries (Rev 10, D-046) - append-only credit ledger
+  entry_id, business_id, user_id, lead_id, rule (sourced_qualified |
+  reply_within_5_min | reply_within_60_min | won | won_own_lead_bonus |
+  won_originator_assist | reversal), points, policy_version, reason (shown
+  on the statement), reverses_entry_id, idempotency_key (unique),
+  created_at. Written only by CreditService from recorded
+  events; no update or delete.
+
+4.15 notification_reads (Rev 10, D-045)
+  (notification_id, user_id) primary key, read_at. Alerts are read per
+  person; notifications.read_at now means closed for everyone.
 
 4.7 product_embeddings (Rev 4, D-007)
   product_id (PK, deleted with the product), business_id, model (e.g.
@@ -832,18 +938,22 @@ Week 7 - Team accounts and roles                     (done, Rev 9)
   - Team page: add (temporary password), role, deactivate, reset password
   - Forced password change; token revocation; audit log + API
   - Layered design: domain, repositories, services (D-043)
-Week 8 - Lead assignment and team inbox
-  - Each lead has an owner; automatic round-robin / least-busy
-    assignment; reassign; "My leads"; a salesperson sees only their own
-    and unassigned leads; alerts to the assigned person
-  - LeadService, LeadRepository, assignment strategies (one interface)
+Week 8 - Lead ownership, assignment, credits      (done, Rev 10)
+  - One owner per lead; admins assign from the Unassigned queue with a
+    capacity limit; owner history, audit, alert to the new owner
+  - Personal WhatsApp link / QR code per salesperson (D-045)
+  - Credit ledger by fixed rules (D-046, docs/credit_policy.md)
+  - My performance (salesperson) and Performance (admins); salespeople
+    see only their own leads and alerts (D-047)
+  - LeadRepository, AssignmentService, CreditService, PerformanceService
 Week 9 - Admin panel
   - Business settings, follow-up rules, alert routing, message rates,
     templates and catalog editing in the dashboard; login lockout
   - Messaging channels behind one Channel interface; typed settings
 Week 10 - Audit log page and team analytics
-  - Audit page with filters; per-salesperson first-reply time, leads
-    handled, sales, win rate; team lifecycle tests and permission drills
+  - Audit page with filters; team lifecycle tests and permission drills
+    (per-salesperson first-reply time, leads, sales and win rate were
+    built in Week 8)
 
 
 6. NOTES ON PRODUCTION MIGRATION (kept in sync with proposal Section 6)
@@ -1111,6 +1221,15 @@ Instagram / Facebook
   before anything else works. At least one active admin always remains.
 - Audit log (Rev 9, D-042): sign-ins (failed ones too, never the
   password), team changes, settings, catalog, erasures; append-only.
+- Lead ownership (Rev 10, D-045): a salesperson's queries are limited to
+  the leads they own in the repository layer, so a lead they may not see
+  answers 404. Only admins change owners; every change is in
+  lead_assignments, lead_activity and the audit log.
+- Credits (Rev 10, D-046): an append-only ledger written only by the
+  rules, with a unique key per award; there is no route to add, change
+  or delete points, for anyone. Reversals are entries of their own.
+- Own links: only a new customer's first message is attributed; the code
+  is removed before the assistant reads the message.
 - Migrations on SQLite run with foreign keys off and finish with
   PRAGMA foreign_key_check; a broken reference stops the start-up (D-044).
 - Personal data masked in logs; Sheets mirror shared only with named

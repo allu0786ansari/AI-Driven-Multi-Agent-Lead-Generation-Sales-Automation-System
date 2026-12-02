@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     meta_page_access_token: str = ""
     whatsapp_access_token: str = ""
     whatsapp_phone_number_id: str = ""
+    # The business's WhatsApp number as customers dial it, e.g. 919876543210 (Week 8: salespeople's
+    # own wa.me links). Not secret.
+    whatsapp_display_number: str = ""
     whatsapp_business_account_id: str = ""  # WABA ID: lets the dashboard list approved templates
     meta_api_timeout_seconds: float = 20.0
 

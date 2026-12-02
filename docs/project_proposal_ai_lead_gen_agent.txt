@@ -1,8 +1,36 @@
 PROJECT PROPOSAL
 AI-Driven Multi-Agent Lead Generation & Sales Automation System
 ==================================================================
-Revision 8 - 2 December 2026 (Phase 2 begins: Week 7 build)
+Revision 9 - 3 December 2026 (Week 8 build: lead ownership and credits)
 (Companion document: technical_implementation_spec.txt)
+
+
+REVISION 9 NOTES (see docs/DECISIONS.md D-045 to D-048 and
+docs/credit_policy.md)
+---------------------------------------------------------
+- Week 8 (built), as agreed with the business:
+  - Every lead has one owner. New leads from ads, forms, comments and
+    messages wait in an Unassigned queue, and an admin gives each to a
+    salesperson. Nobody can be given more open leads than their limit
+    (15 by default, adjustable per person).
+  - Each salesperson has a personal WhatsApp link and QR code. A new
+    customer who starts the chat through it is theirs at once and is
+    credited to them for good.
+  - Credits: a score for each salesperson from fixed rules.
+    - Points: own customer qualifies +10; fast first reply +3 / +1;
+      sale +20, plus 4 when it was their own customer; a customer
+      brought by one salesperson and sold by another splits 15 / 5.
+    - Corrections: a sale undone within 30 days is taken back.
+    - Admin cannot interfere: nobody, the admin included, can add or
+      change points, and every assignment is logged.
+    - The rules follow common sales-crediting practice (sources in the
+      policy document).
+  - Each salesperson has their own pages: their leads, their alerts,
+    their performance (credits, rank, sales, win rate, reply speed).
+    Admins see the whole business and everyone's performance.
+- This replaces the earlier Week 8 plan of automatic round-robin
+  assignment. Per-salesperson results, planned for Week 10, were built
+  now.
 
 
 REVISION 8 NOTES (see docs/DECISIONS.md D-041 to D-044)
@@ -492,15 +520,17 @@ PHASE 2 (Rev 8): one business, a sales team
 Week 7 (built): team accounts and roles
   - Admin and Salesperson; Team page; temporary passwords that must be
     changed; instant sign-out when an account is switched off; audit log
-Week 8: lead assignment and team inbox
-  - Each lead has an owner (automatic round-robin or least busy, or
-    chosen by hand); "My leads"; alerts go to the lead's owner
+Week 8 (built, Rev 9): lead ownership, assignment and credits
+  - One owner per lead; admins give out new leads within each
+    salesperson's capacity; personal WhatsApp link / QR code for
+    salespeople's own customers; credits by fixed rules; separate
+    performance pages for salespeople and admins
 Week 9: admin panel
   - Settings, follow-up rules, alert routing, message rates, templates
     and the catalog managed in the dashboard; sign-in lockout
-Week 10: audit log page and team results
-  - Who changed what, with filters; first-reply time, leads handled and
-    sales per salesperson
+Week 10: audit log page
+  - Who changed what, with filters (results per salesperson were built
+    in Week 8)
 
 
 9. SUCCESS CRITERIA FOR PROTOTYPE
@@ -543,6 +573,8 @@ Business (measured against the Phase 0 baseline):
 - Cost per qualified lead (ad spend + messaging)
 - Lead-to-sale conversion rate
 - Salesperson hours spent per closed sale
+- Per salesperson (Rev 9): credits, sales, win rate, median first reply,
+  share of own-link customers who qualify; queue waiting time for admins
 
 
 10. OPEN QUESTIONS FOR STAKEHOLDER SIGN-OFF

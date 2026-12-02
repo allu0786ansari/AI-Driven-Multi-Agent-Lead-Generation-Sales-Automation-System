@@ -31,7 +31,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.db.models import Business, BusinessSetting, Lead
+from app.db.models import Business, BusinessSetting, Lead, User
 from app.db.session import session_scope
 from app.integrations.errors import ExternalAPIError
 
@@ -54,7 +54,7 @@ COLUMNS = [
     ("status", "Status"),
     ("conversation_summary", "Summary"),
     ("score_rationale", "Why this score"),
-    ("assigned_to", "Assigned to"),
+    ("assigned_to", "Assigned to"),  # the owner's name (Week 8)
     ("is_human_takeover", "Human handling"),
     ("whatsapp_opt_in", "WhatsApp opt-in"),
     ("opted_out", "Opted out"),
@@ -78,8 +78,18 @@ def build_rows(session: Session, business_id: str) -> list[list[str]]:
     leads = session.scalars(
         select(Lead).where(Lead.business_id == business_id).order_by(Lead.last_activity_at.desc())
     ).all()
+    owners = {
+        u.user_id: u.name or u.email
+        for u in session.scalars(select(User).where(User.business_id == business_id))
+    }
+
+    def value(lead: Lead, attr: str) -> Any:
+        if attr == "assigned_to":
+            return owners.get(lead.assigned_user_id or "")
+        return getattr(lead, attr)
+
     rows = [[title for _, title in COLUMNS]]
-    rows += [[_cell(getattr(lead, attr)) for attr, _ in COLUMNS] for lead in leads]
+    rows += [[_cell(value(lead, attr)) for attr, _ in COLUMNS] for lead in leads]
     return rows
 
 

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, Bell, History, LogOut, MessagesSquare, Package, SlidersHorizontal, UserRound, Users } from "lucide-react";
+import { BarChart3, Bell, History, LogOut, MessagesSquare, Package, SlidersHorizontal, Trophy, UserRound, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { api } from "../lib/api";
@@ -14,14 +14,23 @@ interface NavItem {
   badge?: "needs" | "alerts";
   /** Shown only to people with this permission (the page is guarded too). */
   permission?: Permission;
+  /** ...and not to people who also have this one (admins see Performance, not My performance). */
+  hideWith?: Permission;
 }
 
+export function visibleNav(can: (p: Permission) => boolean): NavItem[] {
+  return NAV.filter((n) => (!n.permission || can(n.permission)) && !(n.hideWith && can(n.hideWith)));
+}
+
+/** Week 8: admins and salespeople have different pages; each item is shown to whoever has its permission. */
 export const NAV: NavItem[] = [
   { to: "/leads", label: "Leads", icon: MessagesSquare, badge: "needs" },
   { to: "/alerts", label: "Alerts", icon: Bell, badge: "alerts" },
-  { to: "/analytics", label: "Analytics", icon: BarChart3 },
-  { to: "/products", label: "Products", icon: Package },
-  { to: "/settings", label: "Settings", icon: SlidersHorizontal },
+  { to: "/me", label: "My performance", icon: Trophy, permission: "performance.own", hideWith: "performance.team" },
+  { to: "/analytics", label: "Analytics", icon: BarChart3, permission: "analytics.view" },
+  { to: "/performance", label: "Performance", icon: Trophy, permission: "performance.team" },
+  { to: "/products", label: "Products", icon: Package, permission: "catalog.view" },
+  { to: "/settings", label: "Settings", icon: SlidersHorizontal, permission: "settings.view" },
   { to: "/team", label: "Team", icon: Users, permission: "team.manage" },
   { to: "/activity", label: "Activity", icon: History, permission: "system.view" },
 ];
@@ -46,7 +55,7 @@ function Badge({ n, hot = false }: { n: number | undefined; hot?: boolean }) {
 
 export function Shell({ live }: { live: LiveState }) {
   const { me, can, signOut } = useAuth();
-  const nav = NAV.filter((n) => !n.permission || can(n.permission));
+  const nav = visibleNav(can);
   const counts = useQuery({ queryKey: ["counts"], queryFn: () => api<Counts>("/api/leads/counts"), refetchInterval: 30000 });
   const unread = useQuery({
     queryKey: ["notifications", "unread-count"],

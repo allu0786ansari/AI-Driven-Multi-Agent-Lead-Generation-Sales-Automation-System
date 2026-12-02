@@ -19,6 +19,9 @@ export interface Member {
   created_at: string;
   last_login_at: string | null;
   is_you: boolean;
+  referral_code: string | null;
+  max_open_leads: number | null;
+  open_leads: number;
 }
 
 interface Credentials {
@@ -27,9 +30,48 @@ interface Credentials {
 }
 
 export const ROLE_HELP: Record<Role, string> = {
-  admin: "Everything: team, settings, products, costs, erasing customer data.",
-  salesperson: "Leads and conversations, products and settings to read, alerts.",
+  admin: "Everything: gives out leads, team, settings, products, costs, everyone's performance. Admins don't own leads or earn credits.",
+  salesperson: "Their own leads and conversations, their own performance and credits, their own WhatsApp link, products to read.",
 };
+
+/** A salesperson's open-lead limit: their own, or the business default (Settings). */
+function LimitEditor({ m }: { m: Member }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(String(m.max_open_leads ?? ""));
+  const save = useMutation({
+    mutationFn: (limit: number | null) => api<Member>(`/api/team/${m.user_id}`, { method: "PATCH", json: { max_open_leads: limit } }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["team"] });
+      qc.invalidateQueries({ queryKey: ["assignees"] });
+      setEditing(false);
+      toast.show("Limit saved.");
+    },
+    onError: (e: Error) => toast.show(e.message, { tone: "error" }),
+  });
+  if (!editing) {
+    return (
+      <button type="button" className="text-left text-xs text-ink-3 hover:text-ink" onClick={() => setEditing(true)}>
+        {m.open_leads} open · limit {m.max_open_leads ?? "default"} <span className="underline">change</span>
+      </button>
+    );
+  }
+  return (
+    <form
+      className="flex items-center gap-1"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate(value.trim() ? Number(value) : null);
+      }}
+    >
+      <Input aria-label={`Open-lead limit of ${m.name || m.email}`} type="number" min={1} max={500} placeholder="default" value={value} onChange={(e) => setValue(e.target.value)} className="h-7 w-20 text-xs" />
+      <Button type="submit" className="h-7 px-2 text-xs" busy={save.isPending}>
+        Save
+      </Button>
+    </form>
+  );
+}
 
 /** The temporary password, shown once, with a copy button. */
 function NewPassword({ creds, onClose }: { creds: Credentials; onClose: () => void }) {
@@ -113,7 +155,10 @@ function AddPerson({ onAdded, onCancel }: { onAdded: (c: Credentials) => void; o
 function MemberRow({ m, onCredentials }: { m: Member; onCredentials: (c: Credentials) => void }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const done = () => qc.invalidateQueries({ queryKey: ["team"] });
+  const done = () => {
+    qc.invalidateQueries({ queryKey: ["team"] });
+    qc.invalidateQueries({ queryKey: ["assignees"] }); // role / active changes who can be given leads
+  };
   const fail = (e: Error) => toast.show(e.message, { tone: "error" });
   const patch = useMutation({
     mutationFn: (body: Partial<Pick<Member, "role" | "is_active">>) => api<Member>(`/api/team/${m.user_id}`, { method: "PATCH", json: body }),
@@ -134,6 +179,14 @@ function MemberRow({ m, onCredentials }: { m: Member; onCredentials: (c: Credent
     onError: fail,
   });
   const who = m.name || m.email;
+  const rotate = useMutation({
+    mutationFn: () => api<Member>(`/api/team/${m.user_id}/referral-code`, { method: "POST" }),
+    onSuccess: (u) => {
+      done();
+      toast.show(`New link code for ${who}: ${u.referral_code}`);
+    },
+    onError: fail,
+  });
   return (
     <tr className={`border-b border-rule align-top ${m.is_active ? "" : "text-ink-3"}`}>
       <td className="px-3 py-3">
@@ -142,6 +195,21 @@ function MemberRow({ m, onCredentials }: { m: Member; onCredentials: (c: Credent
           {m.is_you && <span className="rounded bg-sheet-2 px-1.5 text-xs font-medium text-ink-2">You</span>}
         </div>
         {m.name && <div className="text-xs text-ink-3">{m.email}</div>}
+        {m.role === "salesperson" && m.is_active && <LimitEditor m={m} />}
+        {m.role === "salesperson" && m.referral_code && (
+          <div className="text-xs text-ink-3">
+            Link code <span className="tabular font-medium text-ink-2">{m.referral_code}</span>{" "}
+            <button
+              type="button"
+              className="underline hover:text-ink"
+              onClick={() =>
+                window.confirm(`Give ${who} a new link code? Their old link and QR code stop bringing them leads.`) && rotate.mutate()
+              }
+            >
+              new code
+            </button>
+          </div>
+        )}
       </td>
       <td className="px-3 py-3">
         {m.is_you || !m.is_active ? (
@@ -203,6 +271,7 @@ export function Team() {
     setAdding(false);
     setCreds(c);
     qc.invalidateQueries({ queryKey: ["team"] });
+    qc.invalidateQueries({ queryKey: ["assignees"] }); // the new person can be given leads now
   };
   const active = team.data?.filter((m) => m.is_active).length ?? 0;
   return (

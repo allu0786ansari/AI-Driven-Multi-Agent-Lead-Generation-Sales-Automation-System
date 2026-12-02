@@ -269,6 +269,77 @@ test("team: an admin adds a salesperson, who chooses a password and sees only th
   await ravi.context().close();
 });
 
+test("week 8: own link, admin assignment, credits and performance", async ({ page, browser }) => {
+  await signIn(page);
+  const nav = page.getByRole("navigation", { name: "Main" }).first();
+  await nav.getByRole("link", { name: "Team" }).click();
+  await page.getByRole("button", { name: "Add a person" }).click();
+  const stamp = String(Date.now()).slice(-6);
+  const name = `Asha ${stamp}`;
+  const email = `asha.${stamp}@store.test`;
+  await page.getByLabel("Name").fill(name);
+  await page.getByLabel(/^Email/).fill(email);
+  await page.getByRole("button", { name: "Add and make a password" }).click();
+  const temporary = (await page.getByTestId("temporary-password").textContent())!.trim();
+
+  // The salesperson's own space: My leads, My performance with their link.
+  const asha = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  await asha.goto("/login");
+  await asha.getByLabel("Email").fill(email);
+  await asha.getByLabel("Password").fill(temporary);
+  await asha.getByRole("button", { name: "Sign in" }).click();
+  await asha.getByLabel("Current password").fill(temporary);
+  await asha.getByLabel("New password", { exact: true }).fill("asha-own-password");
+  await asha.getByLabel("New password again").fill("asha-own-password");
+  await asha.getByRole("button", { name: "Save and continue" }).click();
+  await expect(asha.getByRole("heading", { name: "My leads" })).toBeVisible();
+  const ashaNav = asha.getByRole("navigation", { name: "Main" }).first();
+  for (const hidden of ["Analytics", "Settings", "Team", "Performance"]) await expect(ashaNav.getByRole("link", { name: hidden, exact: true })).toHaveCount(0);
+  await ashaNav.getByRole("link", { name: "My performance" }).click();
+  await expect(asha.getByTestId("credits")).toHaveText("0");
+  const code = (await asha.getByTestId("referral-code").textContent())!.trim();
+  expect(code).toMatch(/^[A-Z2-9]{6}$/);
+
+  // A new customer starts the chat through Asha's link: the lead is hers, straight away.
+  const phone = `91977${String(Date.now()).slice(-7)}`;
+  await customerWrites(page, phone, "Kiran", `Hi! I'd like to know more about your products. (Ref: ${code})`);
+  await ashaNav.getByRole("link", { name: /Leads/ }).click();
+  await asha.getByRole("region", { name: "Leads" }).getByRole("link", { name: /Kiran/ }).click();
+  const details = asha.getByRole("complementary", { name: "Lead details" });
+  await expect(details.getByText(`${name} (own link)`)).toBeVisible();
+  await asha.getByLabel("Your message").fill("Hi Kiran, Asha here! What are you looking for?");
+  await asha.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(asha.getByRole("region", { name: "Conversation" }).getByText("What are you looking for?", { exact: false })).toBeVisible();
+  await asha.getByLabel("Mark lead as").selectOption("converted");
+  await expect(details.getByText("Credits from this lead")).toBeVisible();
+  await ashaNav.getByRole("link", { name: "My performance" }).click();
+  await expect(asha.getByTestId("credits")).toHaveText("27"); // fast reply 3 + sale 20 + own-lead bonus 4
+  await expect(asha.getByText("Own-lead bonus: Kiran")).toBeVisible();
+  await asha.screenshot({ path: `${SHOTS}/19-my-performance.png`, fullPage: true });
+
+  // The admin gives an unassigned lead to Asha; she is told at once.
+  await nav.getByRole("link", { name: /Leads/ }).click();
+  const list = page.getByRole("region", { name: "Leads" });
+  await list.getByRole("tab", { name: /Unassigned/ }).click();
+  await list.getByRole("link").first().click();
+  const adminDetails = page.getByRole("complementary", { name: "Lead details" });
+  const giveTo = adminDetails.getByLabel("Give to");
+  await giveTo.selectOption((await giveTo.locator("option", { hasText: name }).getAttribute("value"))!);
+  await adminDetails.getByLabel("Note for the salesperson").fill("Wants delivery this week");
+  await adminDetails.getByRole("button", { name: "Assign" }).click();
+  await expect(adminDetails.getByText(name, { exact: true })).toBeVisible();
+  await expect(adminDetails.getByRole("list", { name: "Owner history" })).toContainText("Wants delivery this week");
+  await page.screenshot({ path: `${SHOTS}/20-assigned.png` });
+  await ashaNav.getByRole("link", { name: /Alerts/ }).click();
+  await expect(asha.getByText(/New lead for you/).first()).toBeVisible({ timeout: 10000 });
+
+  await nav.getByRole("link", { name: "Performance" }).click();
+  const row = page.getByRole("row", { name: new RegExp(name) });
+  await expect(row.getByRole("cell").nth(2)).toHaveText("27");
+  await page.screenshot({ path: `${SHOTS}/21-team-performance.png`, fullPage: true });
+  await asha.context().close();
+});
+
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 

@@ -1004,3 +1004,108 @@ Each has a test.
    showed it. The test is now behavioural (D-043) and does fail when a guard is removed.
 
 **Docs updated:** RUNLOG Week 7.
+
+---
+
+## D-045 - 2026-12-03 - Week 8 - Lead ownership: admins assign, own links attribute, capacity limits
+
+**Decision (agreed with the stakeholder on 2026-12-02):**
+- **Only admins give out leads.** New leads from ads, forms, comments and DMs wait in an
+  "Unassigned" queue. There is no automatic round-robin; the dashboard suggests the salesperson
+  with the most room, but the admin decides.
+- **Capacity limit:** an admin can't give a lead to someone at their open-lead limit (default 15;
+  per-person override). The stakeholder's "if the salesperson has no active lead" was asked about
+  and settled as this capacity limit.
+- **Salespeople bring their own leads through a personal WhatsApp link / QR code** (`wa.me` with
+  "(Ref: CODE)"). A new customer who comes through it is theirs at once, and the source is locked
+  for good (`leads.sourced_by_user_id`).
+- **Only salespeople own leads.** An admin can't be an owner.
+- **Leads go back to the queue** when a salesperson is deactivated or made an admin. Their closed
+  leads stay theirs.
+- **Salespeople see only their own leads,** their alerts and live updates. Business analytics,
+  settings, the team and other people's leads become admin-only (Permission changes:
+  `leads.view_all`, `leads.assign`, `performance.own`, `performance.team`; salespeople lose
+  `analytics.view`, `settings.view`, `nurture.view`).
+- **The free-text "assigned to" is replaced** by `assigned_user_id`. Migration 0008 maps old values
+  that name an active salesperson (email or name); the rest go to the queue.
+- **Every ownership change is recorded:**
+  - `lead_assignments` (append-only history with reason and note);
+  - lead activity;
+  - the audit log (`lead.assigned`);
+  - the new owner gets a dashboard alert ("lead_assigned", not emailed).
+- **Taking over a chat no longer assigns it.**
+- **Alerts are read per person** (`notification_reads`), so an admin reading an alert doesn't hide
+  it from the owner.
+
+**Why:**
+- It is what the stakeholder asked for.
+- One owner per lead is what makes per-person results and credits meaningful.
+- A link that needs no action from the customer is the most reliable way to know who brought them
+  in, and it can't claim existing customers.
+
+**Docs updated:** docs/credit_policy.md; Spec Rev 10 Sections 3.2, 4.1, 4.13-4.15, 11; proposal Rev 9.
+
+---
+
+## D-046 - 2026-12-03 - Week 8 - Performance credits: a rule-made, append-only ledger
+
+**Decision:** Credits as researched in docs/credit_policy.md (policy version 1):
+- own lead qualified +10;
+- fast first reply +3 (≤ 5 min) or +1 (≤ 60 min, working hours);
+- sale +20, own-lead bonus +4;
+- sale of a colleague's lead 15 + 5;
+- sale reversals within 30 days.
+
+Each rule is a class behind one `CreditRule` interface, and `CreditPolicy` applies them. Entries
+go in `credit_entries` with a unique key per award, in the same transaction as the event.
+
+There is no route or method that adds points. Admins cannot change credits, and the API test
+checks that every credit/performance route is read-only. A manual "hot" earns nothing, admins
+earn nothing, and reassigning back and forth earns nothing more.
+
+**Why:** the stakeholder asked for credits that admins cannot interfere with, based on rules, and
+for research on how to assign them. The rules follow common sales-crediting practice (sources in
+the policy doc).
+
+---
+
+## D-047 - 2026-12-03 - Week 8 - Separate performance pages; scoring continues during a takeover
+
+**Decision:**
+- **My performance** (each salesperson): their credits, rank, sales, win rate, first-reply speed,
+  leads received (given vs own link), credit statement, the rules, and their own link with QR code.
+- **Performance** (admins): everyone ranked, the Unassigned queue (count, oldest waiting, median
+  time to assign), totals, and one page per salesperson.
+- The business-wide Analytics page stays admin-only.
+- While a person handles a chat, the assistant still reads each customer message and updates the
+  score (silently: no reply, no hot alert). Before, scoring stopped on takeover. A salesperson who
+  handled their own-link lead personally would then never get the "qualified" credit, and the
+  lead page showed an out-of-date score.
+
+---
+
+## D-048 - 2026-12-03 - Week 8 - Fixes found while building
+
+Each has a test.
+1. **The Alerts page would have crashed** on the first "New lead for you" alert: unknown alert kinds
+   had no label. It now has one, and any future unknown kind is shown as a plain alert.
+2. **Erased leads sat in the Unassigned queue** but can't be assigned; they are now left out of it.
+3. **Stale numbers.** The performance pages and the admin's "Give to" list could show numbers
+   cached from before a sale or before a person was added. They now reload when opened, and live
+   updates refresh them.
+4. **Inbox tabs.** With five tabs, "Closed" was cut off on desktop. The tabs now stay on one line
+   and scroll.
+5. **Two tests could not fail**, found by deliberately breaking the rules:
+   - The reply-credit test depended on the time of day.
+   - No test covered a salesperson who becomes admin owning a closed lead.
+
+   Both tests are fixed; all ten rule mutations are now caught.
+6. **Found by upgrading a real Week 7 database:**
+   - **The old "assigned to" text was lost** when it named nobody (e.g. "Sunita (old staff)").
+     Migration 0008 now keeps every old value on the lead's record: "The old 'Assigned to' field
+     said …". A downgrade restores the column from there.
+   - **Owners carried over by the upgrade** (reason `migrated`) would have counted as leads
+     "received" in the period and "waiting for a first reply". Replies sent before Week 8 have no
+     author recorded, so every salesperson would have looked slow from day one, and a reply could
+     have earned a fast-reply credit timed from a guessed start. Carried-over ownership is now left
+     out of both; a later assignment by an admin counts as usual.

@@ -21,13 +21,16 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app.db.base import utcnow
 from app.db.models import Lead, Notification
 from app.db.session import session_scope
 from app.domain.errors import AuthenticationFailed
-from app.services.auth import AuthService
+from app.domain.principal import Principal
+from app.repositories.leads import LeadRepository
+from app.services.auth import AuthService, principal_of
+from app.services.notifications import NotificationService
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -38,39 +41,34 @@ OVERLAP = timedelta(seconds=15)
 UNAUTHORIZED = 4401
 
 
-def _user_for(token: str) -> str | None:
-    """The business the token's person works for, or None (bad token, deactivated, temporary password)."""
+def _user_for(token: str) -> Principal | None:
+    """Who the token belongs to, or None (bad token, deactivated, temporary password)."""
     with session_scope() as s:
         try:
             user = AuthService(s).user_from_token(token)
         except AuthenticationFailed:
             return None
-        return None if user.must_change_password else user.business_id
+        return None if user.must_change_password else principal_of(user)
 
 
-def _unread(business_id: str) -> int:
+def _unread(me: Principal) -> int:
     with session_scope() as s:
-        return (
-            s.scalar(
-                select(func.count())
-                .select_from(Notification)
-                .where(Notification.business_id == business_id, Notification.read_at.is_(None))
-            )
-            or 0
-        )
+        return NotificationService(s, me).unread_count()
 
 
-def _changes(business_id: str, since: datetime) -> tuple[list[dict], list[tuple[str, datetime]]]:
+def _changes(me: Principal, since: datetime) -> tuple[list[dict], list[tuple[str, datetime]]]:
+    """New alerts and changed leads - only those this person may see (Week 8)."""
     with session_scope() as s:
         notes = s.scalars(
             select(Notification)
-            .where(Notification.business_id == business_id, Notification.created_at > since)
+            .where(*NotificationService(s, me).visible(), Notification.created_at > since)
             .order_by(Notification.created_at)
         ).all()
         leads = s.execute(
-            select(Lead.lead_id, Lead.last_activity_at).where(
-                Lead.business_id == business_id, Lead.last_activity_at > since
-            )
+            LeadRepository(s, me)
+            .query()
+            .where(Lead.last_activity_at > since)
+            .with_only_columns(Lead.lead_id, Lead.last_activity_at)
         ).all()
         payload = [
             {
@@ -88,15 +86,15 @@ def _changes(business_id: str, since: datetime) -> tuple[list[dict], list[tuple[
 
 @router.websocket("/ws/notifications")
 async def notifications_ws(ws: WebSocket, token: str = "") -> None:
-    business_id = await run_in_threadpool(_user_for, token)
-    if business_id is None:
+    me = await run_in_threadpool(_user_for, token)
+    if me is None:
         await ws.close(code=UNAUTHORIZED, reason="Invalid or expired token")
         return
     await ws.accept()
     started = utcnow()
     seen_notes: deque[str] = deque(maxlen=500)
     seen_leads: dict[str, datetime] = {}
-    await ws.send_json({"type": "hello", "unread": await run_in_threadpool(_unread, business_id)})
+    await ws.send_json({"type": "hello", "unread": await run_in_threadpool(_unread, me)})
 
     try:
         while True:
@@ -108,7 +106,7 @@ async def notifications_ws(ws: WebSocket, token: str = "") -> None:
             except TimeoutError:
                 pass
             since = max(started, utcnow() - OVERLAP)
-            notes, leads = await run_in_threadpool(_changes, business_id, since)
+            notes, leads = await run_in_threadpool(_changes, me, since)
             for n in notes:
                 if n["notification_id"] not in seen_notes:
                     seen_notes.append(n["notification_id"])

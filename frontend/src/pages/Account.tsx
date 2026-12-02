@@ -2,7 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { LogOut } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
-import { NAV } from "../components/shell";
+import { visibleNav } from "../components/shell";
 import { useToast } from "../components/toasts";
 import { Button, ErrorNote, Field, Input, PageHeader } from "../components/ui";
 import { api } from "../lib/api";
@@ -77,7 +77,7 @@ export function ChoosePassword() {
 /** On phones the bottom bar has four pages and "You": the other pages are listed here. */
 function MorePages() {
   const { can, signOut } = useAuth();
-  const more = NAV.slice(4).filter((n) => !n.permission || can(n.permission));
+  const more = visibleNav(can).slice(4);
   return (
     <section className="border-b border-rule px-5 py-6 md:hidden">
       <ul className="flex flex-col">

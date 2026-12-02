@@ -59,6 +59,11 @@ class User(Base):
     token_version: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # Week 8 (D-045, D-046): the code in this person's WhatsApp link; customers who start a
+    # chat through it become their leads. Unique in the installation; rotated by an admin.
+    referral_code: Mapped[str | None] = mapped_column(String(16), unique=True)
+    # Most open leads an admin may give this person; None = the business default.
+    max_open_leads: Mapped[int | None] = mapped_column(Integer)
 
     business: Mapped[Business] = relationship(lazy="joined")
 
@@ -69,6 +74,7 @@ class Lead(Base):
     __tablename__ = "leads"
     __table_args__ = (
         Index(None, "business_id", "status"),
+        Index(None, "business_id", "assigned_user_id", "status"),
         Index(None, "business_id", "contact_phone"),
         Index(None, "business_id", "instagram_scoped_id"),
         Index(None, "business_id", "meta_lead_id"),
@@ -109,7 +115,12 @@ class Lead(Base):
     qualification_score: Mapped[int | None] = mapped_column(Integer)
     score_rationale: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(16), default=LeadStatus.NEW)
-    assigned_to: Mapped[str | None] = mapped_column(String(255))
+    # Week 8 (D-045): who owns the lead. Only admins assign; a referral link assigns its owner.
+    assigned_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.user_id"))
+    assigned_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # The salesperson whose referral link brought the customer. Set once, never changed.
+    sourced_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.user_id"))
+    closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)  # when Bought / Lost
     is_human_takeover: Mapped[bool] = mapped_column(Boolean, default=False)
     conversation_summary: Mapped[str | None] = mapped_column(Text)
 
@@ -183,6 +194,7 @@ class Message(Base):
     channel: Mapped[str] = mapped_column(String(16))
     direction: Mapped[str] = mapped_column(String(16))
     sender: Mapped[str] = mapped_column(String(16))
+    sent_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.user_id"))  # Week 8
     text: Mapped[str | None] = mapped_column(Text)
     media_type: Mapped[str] = mapped_column(String(16), default="none")
     platform_message_id: Mapped[str | None] = mapped_column(String(255))
@@ -303,7 +315,9 @@ class Notification(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     next_attempt_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     error: Mapped[str | None] = mapped_column(Text)
-    read_at: Mapped[datetime | None] = mapped_column(UTCDateTime)  # dashboard (Week 4)
+    # Week 8: closed for everyone (e.g. the lead's data was erased). Each person's own
+    # "read" is in notification_reads.
+    read_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
@@ -379,3 +393,60 @@ class AuditEvent(Base):
     detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     ip: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class LeadAssignment(Base):
+    """Every change of a lead's owner (Week 8, D-045). Append-only: the assignment history."""
+
+    __tablename__ = "lead_assignments"
+    __table_args__ = (Index(None, "business_id", "created_at"), Index(None, "lead_id", "created_at"))
+
+    assignment_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.business_id"))
+    lead_id: Mapped[str] = mapped_column(ForeignKey("leads.lead_id"))
+    from_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.user_id"))
+    to_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.user_id"))  # None = back to the queue
+    assigned_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.user_id"))  # None = system
+    reason: Mapped[str] = mapped_column(String(32))  # app.domain.assignment.AssignReason
+    note: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class CreditEntry(Base):
+    """The performance credit ledger (Week 8, D-046). Append-only.
+
+    Points are only ever written by the credit rules (app/domain/credits.py) from
+    events the system recorded itself. Nobody can add, edit or delete an entry;
+    a correction is a new entry that reverses an earlier one (reverses_entry_id).
+    """
+
+    __tablename__ = "credit_entries"
+    __table_args__ = (
+        UniqueConstraint("idempotency_key"),
+        Index(None, "business_id", "user_id", "created_at"),
+        Index(None, "lead_id"),
+    )
+
+    entry_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.business_id"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"))
+    lead_id: Mapped[str | None] = mapped_column(ForeignKey("leads.lead_id"))
+    rule: Mapped[str] = mapped_column(String(40))  # app.domain.credits.Rule
+    points: Mapped[int] = mapped_column(Integer)
+    policy_version: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(String(255))  # shown on the person's credit statement
+    reverses_entry_id: Mapped[str | None] = mapped_column(ForeignKey("credit_entries.entry_id"))
+    idempotency_key: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class NotificationRead(Base):
+    """Who has read which alert (Week 8): an admin opening an alert doesn't hide it from the owner."""
+
+    __tablename__ = "notification_reads"
+
+    notification_id: Mapped[str] = mapped_column(
+        ForeignKey("notifications.notification_id"), primary_key=True
+    )
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"), primary_key=True)
+    read_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

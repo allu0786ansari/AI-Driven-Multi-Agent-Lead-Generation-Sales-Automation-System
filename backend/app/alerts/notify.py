@@ -31,6 +31,7 @@ TITLES = {
     NotificationKind.HANDOFF: "🙋 Needs a person: {who}",
     NotificationKind.CUSTOMER_REPLIED: "💬 {who} replied (you are handling this lead)",
     NotificationKind.MESSAGE_FAILED: "⚠️ Message not delivered: {who}",
+    NotificationKind.LEAD_ASSIGNED: "📥 New lead for you: {who}",
 }
 
 _FAILED_WHAT = {
@@ -90,7 +91,9 @@ def notify(
     reason: str,
     idempotency_key: str,
     last_message: str | None = None,
+    dashboard_only: bool = False,
 ) -> Notification:
+    """`dashboard_only`: shown in the dashboard, not sent by email/Telegram (Week 8: "lead assigned")."""
     existing = session.scalar(select(Notification).where(Notification.idempotency_key == idempotency_key))
     if existing is not None:
         return existing
@@ -101,7 +104,7 @@ def notify(
         title=TITLES[kind].format(who=_who(lead)),
         body=build_body(lead, reason, last_message),
         idempotency_key=idempotency_key,
-        status=NotificationStatus.QUEUED,
+        status=NotificationStatus.LOGGED if dashboard_only else NotificationStatus.QUEUED,
     )
     session.add(note)
     session.flush()

@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -19,11 +20,24 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db.base import utcnow
-from app.db.enums import Channel, ConsentType, DeliveryStatus, Direction, LeadSource, OptInSource, Sender
-from app.db.models import ConsentEvent, Lead, Message
+from app.db.enums import (
+    Channel,
+    ConsentType,
+    DeliveryStatus,
+    Direction,
+    LeadSource,
+    OptInSource,
+    Role,
+    Sender,
+)
+from app.db.models import ConsentEvent, Lead, Message, User
+from app.domain.referral import find_code, strip_code
 
 SERVICE_WINDOW = timedelta(hours=24)
 _TRUTHY = {"yes", "y", "true", "1", "checked", "agree", "i agree", "haan", "ha", "ok"}
+
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -128,6 +142,9 @@ def capture_whatsapp_message(session: Session, business_id: str, payload: dict[s
             lead.ctwa_message_at = sent_at
         if referral.get("headline"):
             lead.source_detail = f"CTWA ad: {referral['headline']}"
+    text, media_type = extract_whatsapp_text(msg)
+    if created and not referral.get("ctwa_clid"):
+        _attribute_to_salesperson(session, lead, text)  # Week 8: a salesperson's own link
     if lead.source is None:
         lead.source = LeadSource.CTWA_AD if referral.get("ctwa_clid") else LeadSource.DM
 
@@ -136,7 +153,6 @@ def capture_whatsapp_message(session: Session, business_id: str, payload: dict[s
     customer_wrote(lead, sent_at)
     lead.last_activity_at = utcnow()
 
-    text, media_type = extract_whatsapp_text(msg)
     message = Message(
         business_id=business_id,
         lead_id=lead.lead_id,
@@ -152,7 +168,36 @@ def capture_whatsapp_message(session: Session, business_id: str, payload: dict[s
     )
     session.add(message)
     session.flush()
+    if lead.source == LeadSource.REFERRAL:
+        text = strip_code(text)  # the assistant answers the question, not "(Ref: K7MQ2X)"
     return CaptureResult(lead, created, message, text, media_type)
+
+
+def _attribute_to_salesperson(session: Session, lead: Lead, text: str | None) -> None:
+    """A NEW customer whose first message carries an active salesperson's code becomes their lead.
+
+    Existing customers are never re-attributed (the source is locked at the first touch),
+    and an unknown or deactivated code is ignored: the lead waits for an admin as usual.
+    """
+    code = find_code(text)
+    if code is None:
+        return
+    owner = session.scalar(
+        select(User).where(
+            User.business_id == lead.business_id,
+            User.referral_code == code,
+            User.role == Role.SALESPERSON,
+            User.is_active.is_(True),
+        )
+    )
+    if owner is None:
+        log.info("referral code not recognised", extra={"lead_id": lead.lead_id})
+        return
+    from app.services.assignment import assign_from_referral
+
+    lead.source = LeadSource.REFERRAL
+    lead.source_detail = f"Own link of {owner.name or owner.email}"
+    assign_from_referral(session, lead, owner)
 
 
 def _field_map(lead_data: dict[str, Any]) -> dict[str, str]:

@@ -48,10 +48,12 @@ export function useLiveUpdates({ token, onNotification }: Options): LiveState {
         if (msg.type === "notification" && msg.notification) {
           queryClient.invalidateQueries({ queryKey: ["notifications"] });
           queryClient.invalidateQueries({ queryKey: ["leads"] });
+          queryClient.invalidateQueries({ queryKey: ["counts"] }); // e.g. a lead was just given to you
           notify.current(msg.notification);
         } else if (msg.type === "leads_changed") {
           queryClient.invalidateQueries({ queryKey: ["leads"] });
           queryClient.invalidateQueries({ queryKey: ["counts"] });
+          queryClient.invalidateQueries({ queryKey: ["performance"] });
           for (const id of msg.lead_ids ?? []) queryClient.invalidateQueries({ queryKey: ["lead", id] });
         }
       };

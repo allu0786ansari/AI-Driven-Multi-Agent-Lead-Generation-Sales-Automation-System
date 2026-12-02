@@ -10,7 +10,9 @@ const KIND: Record<Notification["kind"], { label: string; color: string }> = {
   handoff: { label: "Needs a person", color: "var(--warm)" },
   customer_replied: { label: "Customer replied", color: "var(--ink-2)" },
   message_failed: { label: "Not delivered", color: "var(--danger)" },
+  lead_assigned: { label: "Given to you", color: "var(--ok)" },
 };
+const OTHER = { label: "Alert", color: "var(--ink-2)" }; // a kind this version doesn't know yet
 
 const DELIVERY: Record<string, string> = {
   logged: "Shown here only (email and Telegram are off)",
@@ -43,8 +45,8 @@ export function Alerts() {
         </Button>
       </PageHeader>
       <p className="max-w-prose px-5 pt-4 text-sm text-ink-2 md:px-8">
-        You get an alert when a lead turns hot, when the assistant hands a conversation to you, and when a customer writes while
-        you're handling them.
+        You get an alert when an admin gives you a lead, when a lead turns hot, when the assistant hands a conversation to you,
+        and when a customer writes while you're handling them.
       </p>
       {list.isPending ? (
         <Spinner />
@@ -57,7 +59,7 @@ export function Alerts() {
       ) : (
         <ul className="mt-4 max-w-3xl px-2 md:px-5">
           {list.data.map((n) => {
-            const k = KIND[n.kind];
+            const k = KIND[n.kind] ?? OTHER;
             const body = n.body.split("\n").filter((line) => line && !line.startsWith("Open: "));
             return (
               <li key={n.notification_id} className="border-b border-rule">

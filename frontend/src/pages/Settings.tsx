@@ -53,6 +53,7 @@ export function Settings() {
       <div className="max-w-3xl">
         <Qualification />
         <FollowUps />
+        <LeadAssignment />
         <ContentLinks />
         <System />
       </div>
@@ -371,6 +372,88 @@ function FollowUps() {
         )}
         {upcoming.data && <p className="text-xs text-ink-3">{upcoming.data.sent_last_7_days} sent in the last 7 days.</p>}
       </div>
+    </Block>
+  );
+}
+
+interface AssignmentConfig {
+  max_open_leads: number;
+  work_from_hour: number;
+  work_until_hour: number;
+}
+
+/** Week 8: how many open leads an admin may give one salesperson, and working hours. */
+function LeadAssignment() {
+  const editable = useAuth().can("settings.manage");
+  const qc = useQueryClient();
+  const toast = useToast();
+  const remote = useQuery({ queryKey: ["settings", "assignment"], queryFn: () => api<AssignmentConfig>("/api/settings/assignment") });
+  const [form, setForm] = useState<AssignmentConfig | null>(null);
+  useEffect(() => {
+    if (remote.data) setForm(remote.data);
+  }, [remote.data]);
+  const save = useMutation({
+    mutationFn: () => api<AssignmentConfig>("/api/settings/assignment", { method: "PUT", json: form }),
+    onSuccess: (d) => {
+      qc.setQueryData(["settings", "assignment"], d);
+      qc.invalidateQueries({ queryKey: ["assignees"] });
+      toast.show("Saved.");
+    },
+  });
+  const hours = Array.from({ length: 25 }, (_, h) => h);
+  const set = (k: keyof AssignmentConfig, v: number) => setForm((f) => (f ? { ...f, [k]: v } : f));
+  return (
+    <Block
+      editable={editable}
+      title="Giving out leads"
+      intro="New leads wait in Leads → Unassigned until an admin gives them to a salesperson. A customer who starts the chat through a salesperson's own link goes straight to them."
+    >
+      {!form ? (
+        <Spinner />
+      ) : (
+        <form
+          className="flex max-w-xl flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate();
+          }}
+        >
+          <Field
+            label="Open leads per salesperson"
+            htmlFor="a-max"
+            hint="An admin can't give a lead to someone who already has this many open (not Bought or Lost). Set a different limit for one person on the Team page."
+          >
+            <Input id="a-max" type="number" min={1} max={500} required value={form.max_open_leads} onChange={(e) => set("max_open_leads", Number(e.target.value))} className="h-9 w-28" />
+          </Field>
+          <Field
+            label="Working hours"
+            htmlFor="a-from"
+            hint="Reply times are counted from when a lead is given; a lead given outside these hours starts the clock at the next working hour."
+          >
+            <div className="flex items-center gap-2">
+              <Select id="a-from" aria-label="Working from" value={form.work_from_hour} onChange={(e) => set("work_from_hour", Number(e.target.value))} className="h-9 w-28">
+                {hours.slice(0, 24).map((h) => (
+                  <option key={h} value={h}>{`${String(h).padStart(2, "0")}:00`}</option>
+                ))}
+              </Select>
+              <span className="text-sm text-ink-2">to</span>
+              <Select aria-label="Working until" value={form.work_until_hour} onChange={(e) => set("work_until_hour", Number(e.target.value))} className="h-9 w-28">
+                {hours.slice(1).map((h) => (
+                  <option key={h} value={h}>{`${String(h).padStart(2, "0")}:00`}</option>
+                ))}
+              </Select>
+            </div>
+          </Field>
+          {save.isError && <ErrorNote error={save.error} />}
+          {editable && (
+            <div>
+              <Button type="submit" tone="primary" busy={save.isPending}>
+                Save
+              </Button>
+            </div>
+          )}
+        </form>
+      )}
     </Block>
   );
 }

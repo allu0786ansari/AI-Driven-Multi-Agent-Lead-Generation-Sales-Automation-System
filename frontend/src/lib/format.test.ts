@@ -83,10 +83,15 @@ describe("found in the Week 4 browser run", async () => {
     expect(displayName({ name: null, contact_phone: "+9198", preferred_channel: "whatsapp" })).toBe("+9198");
   });
   it("does not say 'You're handling this' when the assistant handed the lead over", () => {
-    expect(handlerText({ is_human_takeover: true, assigned_to: null }, "me@x")).toBe("Waiting for a person");
-    expect(handlerText({ is_human_takeover: true, assigned_to: "me@x" }, "me@x")).toBe("You're handling this");
-    expect(handlerText({ is_human_takeover: true, assigned_to: "Ravi" }, "me@x")).toBe("Ravi is handling this");
-    expect(handlerText({ is_human_takeover: false, assigned_to: "Ravi" }, "me@x")).toBeNull();
+    const lead = (owner: string | null, name: string | null, takeover = true) => ({
+      is_human_takeover: takeover,
+      assigned_user_id: owner,
+      assigned_to: name,
+    });
+    expect(handlerText(lead(null, null), "u-me")).toBe("Waiting for a person");
+    expect(handlerText(lead("u-me", "Meena"), "u-me")).toBe("You're handling this");
+    expect(handlerText(lead("u-ravi", "Ravi"), "u-me")).toBe("Ravi is handling this");
+    expect(handlerText(lead("u-ravi", "Ravi", false), "u-me")).toBeNull();
   });
   it("shows a catalog reply on one line", () => {
     expect(previewText("Here are the options that match:\n• A – ₹1\n• B – ₹2\nWhich one?")).toBe("Options: A – ₹1, B – ₹2, Which one?");

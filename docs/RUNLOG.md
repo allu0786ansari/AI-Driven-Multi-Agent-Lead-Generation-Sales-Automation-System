@@ -1021,3 +1021,150 @@ still works; leave it empty in both cases.
 ### Next
 **Week 8 - lead assignment and team inbox.** Each lead gets an owner: automatic, or picked by hand.
 Salespeople see their own and unassigned leads, and alerts go to the lead's owner.
+
+---
+
+## Week 8 - Lead ownership, admin assignment, own links, credits, performance (2026-12-03) - branch `week-8`
+
+You chose: **admins give out new leads**, subject to a **capacity limit**, and salespeople bring in
+their own customers through a **personal WhatsApp link / QR code**. The rules for credits, and why,
+are in [docs/credit_policy.md](credit_policy.md).
+
+### What was built
+
+| Area | Files | Notes |
+|---|---|---|
+| One owner per lead | `alembic/versions/0008_lead_ownership_credits.py`, `app/db/models.py`, `app/repositories/leads.py` | The free-text "assigned to" becomes a real owner (`assigned_user_id`). Old values that name an active salesperson (email or name) become owners. Every old value is kept on the lead's record. Salespeople see **only their own leads**; `LeadRepository` applies that to every lead route |
+| Admin assigns | `app/services/assignment.py`, `app/domain/assignment.py`, `POST /api/leads/{id}/assign`, lead page **Owner** panel, Leads → **Unassigned** | Only admins give, move or take back a lead, with an optional note. Each change is kept in the owner history, the lead's activity and the audit log, and the salesperson gets a "New lead for you" alert. The panel suggests whoever has the most room; the admin decides |
+| Capacity limit | Settings → **Giving out leads**, Team page (per person) | Default 15 open leads. An admin can't give a lead to someone at their limit. Leads from someone's own link are never refused, but count towards it |
+| Own WhatsApp link / QR | `app/domain/referral.py`, `app/agents/capture.py`, **My performance** page, Team page | Each salesperson gets a code and a `wa.me` link with a ready message. A new customer who comes through it is theirs, and credited to them for good. Existing customers can't be claimed. The code is hidden from the assistant. Admins can issue a new code |
+| Credits | `app/domain/credits.py` (a class per rule), `app/services/credits.py`, `credit_entries` | Own lead qualified +10, fast first reply +3/+1, sale +20 (+4 own-link bonus, 15/5 split), sales undone within 30 days reversed. Only from recorded events; nobody can add or change points, admins included |
+| Performance | `app/services/performance.py`, `app/api/performance.py`, **My performance** (salespeople), **Performance** (admins) | Credits, rank, sales, win rate, first-reply speed, leads received, statement, rules. Admins also see everyone ranked, one page per person, and the Unassigned queue (count, oldest, time to assign) |
+| Separate pages | `app/domain/roles.py`, `components/shell.tsx`, `App.tsx` | A salesperson sees: My leads, Alerts (their leads only), My performance, Products, You. Analytics, Settings, Team, Activity and other people's leads are admin-only |
+| Alerts per person | `app/services/notifications.py`, `notification_reads`, `app/api/ws.py` | Reading an alert marks it read for you only. Live updates go only to people who may see the lead |
+| Scoring during takeover | `app/agents/engage.py` | The assistant keeps scoring silently while a person handles the chat (D-047) |
+
+### Test results (sandbox)
+
+- **Backend:** `pytest` **467 passed** on Python 3.13.18 and 3.11.18 (447 from Week 7 + 20 new:
+  test_assignment_credits 19, test_migration_0008 1). `ruff check` / `ruff format --check` clean.
+- **Mutation checks** (each change must break a test). All 12 were caught:
+  1. an own-link lead the scoring rates cold earns the qualified credit;
+  2. admins earn credits;
+  3. the fast-reply credit can be earned twice;
+  4. the night clock is ignored;
+  5. the capacity limit is ignored;
+  6. a link can claim an existing customer;
+  7. a salesperson sees others' leads;
+  8. reversal outside 30 days;
+  9. no split on a colleague's sale;
+  10. deactivation keeps the open leads;
+  11. carried-over owners get a timed reply credit;
+  12. carried-over owners count as "waiting".
+- **Dashboard:** typecheck clean, **44 unit tests passed** (40 + 4: performance page, alerts with
+  the new kind, migrated owner notes). Build: 428 kB JavaScript (129 kB gzipped).
+- **Browser tests:** **12 passed** on a fresh database (11 + the Week 8 flow):
+  1. A salesperson's own link brings in a customer, who is theirs at once.
+  2. They reply within 5 minutes and mark it Bought: 3 + 20 + 4 = **27** credits (the test lead
+     is never rated warm or hot, so no +10).
+  3. The admin gives an Unassigned lead to them.
+  4. The salesperson gets the alert.
+  5. The admin's Performance page ranks them.
+- **Real upgrade:** the database the **Week 7 code** made in last week's browser run upgraded to Week 8:
+  - 2 people, 9 leads, 31 messages, alerts, activity, audit log;
+  - old "assigned to" values that typed a salesperson's name or email became owners, and the rest
+    are kept as notes;
+  - `PRAGMA foreign_key_check` clean.
+
+  It also showed the two problems fixed in D-048 (lost free text; carried-over leads counted as
+  "waiting").
+- **Docker:** Dockerfile unchanged (one new Python package, `segno`, for the QR codes). GitHub CI
+  builds the image and runs the browser tests against it.
+
+### Run it on Windows
+
+**Before anything: back up.** This week changes the database structure again:
+```powershell
+# Docker:
+docker compose exec app python -m scripts.backup now
+# Without Docker (backend folder, venv active):
+python -m scripts.backup now
+```
+
+**Set the number for the links.** In `backend\.env` add the business WhatsApp number as customers
+dial it, country code first, digits only (not secret):
+```
+WHATSAPP_DISPLAY_NUMBER=919876543210
+```
+Without it the links can't be built; the My performance page says so.
+
+**Option A - Docker**
+```powershell
+git checkout main
+git pull                                  # after merging the Week 8 PR (or: git checkout week-8)
+docker compose up -d --build
+docker compose logs app                   # [bootstrap] database is up to date
+```
+
+**Option B - without Docker**
+```powershell
+cd backend
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt           # adds segno (QR codes)
+python -m alembic upgrade head            # Running upgrade 0007 -> 0008, lead ownership ...
+python -m pytest                          # 467 passed
+cd ..\frontend
+npm ci
+npm test                                  # 44 passed
+npm run build
+cd ..\backend
+python -m uvicorn app.main:app --reload
+```
+
+### Try it
+
+1. **The queue.** Sign in as admin. Leads → **Unassigned**: every lead nobody owns yet. Leads that
+   had a salesperson's name or email in the old "assigned to" box now belong to them. For any
+   other text, the lead's conversation shows what the box said.
+2. **Give out a lead.** Open an unassigned lead → **Owner** panel (right) → pick a salesperson (the
+   suggestion is the one with the most room) → optional note → **Give**. The history appears under
+   it, and Team → **Activity** shows "lead assigned".
+3. **As the salesperson** (a phone or private window):
+   - Leads shows **My leads** only, with the new one at the top.
+   - **Alerts** has "New lead for you", with the note.
+   - **Reply** within 5 minutes (in working hours) and **My performance** shows +3.
+4. **Their own link.** On **My performance**, the salesperson copies their link or shows the QR code.
+   - Open it on a phone with WhatsApp that has never messaged the business: the chat opens with a
+     ready message ending in "(Ref: CODE)". Send it.
+   - The lead appears straight in their **My leads**, marked "from your own link". The assistant
+     answers as usual and never sees the code.
+   - Once the assistant rates it warm or hot: +10.
+5. **A sale.** Mark the lead **Bought**: +20, and +4 if it came through their link. Change it back
+   within 30 days and the points are reversed on the statement.
+6. **Capacity.** Settings → **Giving out leads** → set the limit to 1 and try to give a second lead
+   to the same person: it's refused with a clear message. On the Team page, **Limit** sets it for
+   one person.
+7. **Team performance.** Admins: **Performance** ranks everyone for 7/30/90 days, shows how long
+   leads waited in the queue, and opens each person's own page and statement.
+8. **Someone leaves.** Team → **Deactivate**: their open leads go back to Unassigned; their credits
+   and closed leads stay.
+
+### Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| "My performance" says the link isn't set up | Add `WHATSAPP_DISPLAY_NUMBER` to `backend\.env`, restart |
+| A customer came through a link but landed in Unassigned | They had messaged the business before (links only bring **new** customers), or the code was an old one (after **New code**), or the salesperson is deactivated. An admin can give the lead by hand |
+| "… already has their limit of open leads" | Mark finished leads Bought/Lost, move one, or raise the limit (Settings or Team) |
+| A salesperson asks for points by hand | Not possible by design: credits come only from the rules (docs/credit_policy.md). Fix the cause instead, e.g. give them the lead, then the rules apply |
+| `ModuleNotFoundError: segno` | `pip install -r requirements.txt` |
+
+### Your actions this week
+- Back up, set `WHATSAPP_DISPLAY_NUMBER`, upgrade, and check your leads and team look right.
+- Read docs/credit_policy.md with your team and tell me if any point value should change
+  **before** you start using credits. Changes later become version 2 and apply only from then on.
+- Give each salesperson their link or QR (My performance → Copy link / Download QR).
+
+### Next
+**Week 9 - messaging channels behind one interface, typed business settings.** (Plan in the spec,
+Section 11.)

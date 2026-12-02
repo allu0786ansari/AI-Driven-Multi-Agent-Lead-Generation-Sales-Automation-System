@@ -16,7 +16,8 @@ from sqlalchemy.orm import Session
 
 from app.db.base import utcnow
 from app.db.enums import Channel, Direction, LeadStatus, PricingCategory, Sender
-from app.db.models import Lead, LeadActivity, Message, Notification, User
+from app.db.models import Lead, LeadActivity, Message, User
+from app.domain.principal import Principal
 from app.messaging.send_gate import (
     OutboundContent,
     SendResult,
@@ -29,13 +30,21 @@ DM_WINDOW = timedelta(hours=24)
 CLOSED_STATUSES = (LeadStatus.CONVERTED, LeadStatus.LOST)
 
 
-def record(session: Session, lead: Lead, actor: str, kind: str, **detail: Any) -> None:
-    """`actor` is a team member's email or "system". Week 8 passes the Principal instead."""
-    actor_user_id = None
-    if actor != "system":
-        actor_user_id = session.scalar(
-            select(User.user_id).where(User.business_id == lead.business_id, User.email == actor)
-        )
+def _actor(session: Session, lead: Lead, actor: str | Principal) -> tuple[str, str | None]:
+    """(label, user_id) of whoever acted: a Principal, a team member's email, or "system"."""
+    if isinstance(actor, Principal):
+        return actor.label, actor.user_id
+    if actor == "system":
+        return actor, None
+    user_id = session.scalar(
+        select(User.user_id).where(User.business_id == lead.business_id, User.email == actor)
+    )
+    return actor, user_id
+
+
+def record(session: Session, lead: Lead, actor: str | Principal, kind: str, **detail: Any) -> None:
+    """One line of the lead's activity. `actor`: the Principal (or an email, or "system")."""
+    actor, actor_user_id = _actor(session, lead, actor)
     session.add(
         LeadActivity(
             business_id=lead.business_id,
@@ -51,13 +60,25 @@ def record(session: Session, lead: Lead, actor: str, kind: str, **detail: Any) -
 # ------------------------------------------------------------------ lead state
 
 
-def set_status(session: Session, lead: Lead, status: LeadStatus, actor: str) -> None:
+def set_status(session: Session, lead: Lead, status: LeadStatus, actor: str | Principal) -> None:
     if lead.status == status:
         return
-    record(session, lead, actor, "status", old=lead.status, new=status)
+    old = lead.status
+    record(session, lead, actor, "status", old=old, new=status, owner=lead.assigned_user_id)
     lead.status = status
     if status in CLOSED_STATUSES:
         lead.nurture_next_at = None  # Week 5: no follow-ups for closed leads
+        lead.closed_at = utcnow()
+    else:
+        lead.closed_at = None
+    # Week 8 (D-046): a sale earns credit for the owner; undoing it within 30 days reverses it.
+    from app.services.credits import CreditService
+
+    credits = CreditService(session, lead.business_id)
+    if status == LeadStatus.CONVERTED:
+        credits.lead_won(lead)
+    elif old == LeadStatus.CONVERTED:
+        credits.sale_undone(lead)
     stage = {
         LeadStatus.CONVERTED: "bought",
         LeadStatus.LOST: "lost",
@@ -70,43 +91,20 @@ def set_status(session: Session, lead: Lead, status: LeadStatus, actor: str) -> 
         queue_stage(session, lead, stage)  # Week 6: lead stages back to Meta (when enabled)
 
 
-def assign(session: Session, lead: Lead, assigned_to: str | None, actor: str) -> None:
-    assigned_to = (assigned_to or "").strip() or None
-    if lead.assigned_to == assigned_to:
-        return
-    record(session, lead, actor, "assign", old=lead.assigned_to, new=assigned_to)
-    lead.assigned_to = assigned_to
-
-
-def take_over(session: Session, lead: Lead, actor: str, reason: str = "manual") -> None:
+def take_over(session: Session, lead: Lead, actor: str | Principal, reason: str = "manual") -> None:
+    """A person handles the chat; the assistant stops. Ownership is unchanged (only admins assign)."""
     if lead.is_human_takeover:
         return
     lead.is_human_takeover = True
-    lead.assigned_to = lead.assigned_to or actor
     record(session, lead, actor, "takeover", reason=reason)
 
 
-def release(session: Session, lead: Lead, actor: str) -> None:
+def release(session: Session, lead: Lead, actor: str | Principal) -> None:
     """Hand the conversation back to the assistant. It answers the customer's next message."""
     if not lead.is_human_takeover:
         return
     lead.is_human_takeover = False
     record(session, lead, actor, "release")
-
-
-def mark_alerts_read(
-    session: Session, business_id: str, lead_id: str | None = None, ids: list[str] | None = None
-) -> int:
-    q = select(Notification).where(Notification.business_id == business_id, Notification.read_at.is_(None))
-    if lead_id:
-        q = q.where(Notification.lead_id == lead_id)
-    if ids:
-        q = q.where(Notification.notification_id.in_(ids))
-    rows = session.scalars(q).all()
-    now = utcnow()
-    for n in rows:
-        n.read_at = now
-    return len(rows)
 
 
 # --------------------------------------------------------------- reply options
@@ -191,7 +189,7 @@ def default_channel(session: Session, lead: Lead) -> str | None:
 def send_manual(
     session: Session,
     lead: Lead,
-    actor: str,
+    actor: str | Principal,
     channel: str,
     client_message_id: str,
     text: str | None = None,
@@ -218,8 +216,14 @@ def send_manual(
         channel=Channel(channel),
     )
     if result.message is not None and result.reason != "already queued (idempotent)":
+        _, user_id = _actor(session, lead, actor)
+        result.message.sent_by_user_id = user_id
         take_over(session, lead, actor, reason="replied manually")
         record(session, lead, actor, "message", channel=channel, template=template_name)
+        if user_id is not None:  # Week 8: the owner's first reply may earn a fast-reply credit
+            from app.services.credits import CreditService
+
+            CreditService(session, lead.business_id).owner_replied(lead, user_id)
     return result
 
 
@@ -241,21 +245,6 @@ def latest_messages(session: Session, lead_ids: list[str]) -> dict[str, Message]
         )
     ).all()
     return {m.lead_id: m for m in rows}
-
-
-def unread_alert_counts(session: Session, business_id: str, lead_ids: list[str]) -> dict[str, int]:
-    if not lead_ids:
-        return {}
-    rows = session.execute(
-        select(Notification.lead_id, func.count())
-        .where(
-            Notification.business_id == business_id,
-            Notification.lead_id.in_(lead_ids),
-            Notification.read_at.is_(None),
-        )
-        .group_by(Notification.lead_id)
-    ).all()
-    return dict(rows)
 
 
 def hot_feedback(activity: list[LeadActivity]) -> bool | None:

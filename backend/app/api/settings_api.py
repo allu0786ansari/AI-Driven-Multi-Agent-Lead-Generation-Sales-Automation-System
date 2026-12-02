@@ -12,10 +12,12 @@ from app.auth.deps import CurrentPrincipal, allow
 from app.catalog.links import ContentLinks, get_links, save_links
 from app.db.models import Lead
 from app.db.session import get_db
+from app.domain.assignment import AssignmentConfig
 from app.domain.audit import AuditAction
 from app.domain.roles import Permission
 from app.nurture import config as nurture_config
 from app.qualify.config import QualificationConfig, get_config, save_config
+from app.services.assignment import assignment_config, save_assignment_config
 from app.services.audit import AuditService
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -89,5 +91,23 @@ def put_nurture(
         update(Lead).where(Lead.business_id == me.business_id).values(nurture_next_at=None, nurture_step=0)
     )
     AuditService(db, me).record(AuditAction.SETTINGS_CHANGED, target_type="setting", target_id="nurture")
+    db.commit()
+    return config
+
+
+# ------------------------------------------------------------------ Week 8: assignment
+
+
+@router.get("/assignment", response_model=AssignmentConfig, dependencies=[allow(Permission.SETTINGS_VIEW)])
+def get_assignment(me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]) -> AssignmentConfig:
+    """Open-lead limit per salesperson and working hours (used to time first replies)."""
+    return assignment_config(db, me.business_id)
+
+
+@router.put("/assignment", response_model=AssignmentConfig, dependencies=[allow(Permission.SETTINGS_MANAGE)])
+def put_assignment(
+    config: AssignmentConfig, me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]
+) -> AssignmentConfig:
+    save_assignment_config(db, me, config)
     db.commit()
     return config

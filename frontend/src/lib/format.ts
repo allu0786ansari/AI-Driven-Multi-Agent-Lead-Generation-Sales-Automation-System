@@ -40,6 +40,18 @@ export const SOURCE_LABEL: Record<string, string> = {
   comment: "Comment",
   dm: "Direct message",
   website_chat: "Website chat",
+  referral: "Salesperson's own link",
+};
+
+/** Why a lead changed hands (Week 8). */
+export const ASSIGN_REASON: Record<string, string> = {
+  manual: "Assigned",
+  reassign: "Moved",
+  unassign: "Back to the queue",
+  referral: "Came through their own link",
+  owner_deactivated: "Owner deactivated: back to the queue",
+  owner_not_salesperson: "Owner became an admin: back to the queue",
+  migrated: "From the old \"assigned to\" field",
 };
 
 const TIMELINE_LABEL: Record<string, string> = {
@@ -126,11 +138,28 @@ export function displayName(lead: {
   return "Customer";
 }
 
-/** Who is answering a lead the assistant is no longer answering. */
-export function handlerText(lead: { is_human_takeover: boolean; assigned_to: string | null }, me?: string): string | null {
+/** Who is answering a lead the assistant is no longer answering (`meId`: the signed-in user). */
+export function handlerText(
+  lead: { is_human_takeover: boolean; assigned_user_id: string | null; assigned_to: string | null },
+  meId?: string,
+): string | null {
   if (!lead.is_human_takeover) return null;
-  if (!lead.assigned_to) return "Waiting for a person";
-  return lead.assigned_to === me ? "You're handling this" : `${lead.assigned_to} is handling this`;
+  if (!lead.assigned_user_id) return "Waiting for a person";
+  return lead.assigned_user_id === meId ? "You're handling this" : `${lead.assigned_to} is handling this`;
+}
+
+/** Minutes as "45 min", "3 h 5 min", "2 days". */
+export function minutesText(m: number | null | undefined): string {
+  if (m == null) return "-";
+  if (m < 1) return "under 1 min";
+  if (m < 60) return `${Math.round(m)} min`;
+  if (m < 60 * 24) {
+    const h = Math.floor(m / 60);
+    const rest = Math.round(m - h * 60);
+    return rest ? `${h} h ${rest} min` : `${h} h`;
+  }
+  const d = Math.round(m / (60 * 24));
+  return `${d} day${d === 1 ? "" : "s"}`;
 }
 
 /** One-line preview: the catalog list reply becomes "Options: A, B, Which one?". */

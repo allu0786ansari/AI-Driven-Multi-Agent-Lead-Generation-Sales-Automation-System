@@ -29,7 +29,7 @@ from app.domain.errors import DomainError
 from app.domain.principal import Principal
 from app.repositories.users import UserRepository, normalize_email
 from app.services.audit import AuditService
-from app.services.team import BusinessService
+from app.services.team import BusinessService, ensure_referral_code
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -81,6 +81,7 @@ def main(argv: list[str] | None = None) -> int:
             user = UserRepository(s, business_id).add(
                 User(email=email, name=args.name, role=role, password_hash=hash_password(password))
             )
+            ensure_referral_code(s, user)
             AuditService(s, Principal.system(business_id)).record(
                 AuditAction.USER_CREATED, target_type="user", target_id=user.user_id, email=email, role=role,
                 via="command line",

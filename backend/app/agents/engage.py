@@ -145,6 +145,12 @@ def respond_to_message(session: Session, capture: CaptureResult, channel: str) -
             session, lead, NotificationKind.CUSTOMER_REPLIED, "The customer sent a new message.",
             f"replied:{msg_key}", text or f"<{capture.media_type}>",
         )  # fmt: skip
+        if text:
+            # Week 8 (D-047): keep the score current while a person handles the chat - no reply,
+            # no extra hot alert. The salesperson sees what the customer has told them, and a lead
+            # from their own link can still qualify.
+            hits, _ = retrieve_for_message(session, lead.business_id, text, lead.product_interest)
+            process_message(session, lead, text, None, hits)
         return HandlerResult(note="human takeover; no automatic reply (salesperson notified)")
 
     if wants_human(text):

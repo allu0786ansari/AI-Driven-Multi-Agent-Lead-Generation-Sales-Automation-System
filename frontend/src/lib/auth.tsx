@@ -5,7 +5,9 @@ import { api, getToken, login as apiLogin, setToken, setUnauthorizedHandler } fr
 /** What the server lets each role do (backend app/domain/roles.py). */
 export type Permission =
   | "leads.view"
+  | "leads.view_all"
   | "leads.work"
+  | "leads.assign"
   | "leads.erase"
   | "catalog.view"
   | "catalog.manage"
@@ -16,6 +18,8 @@ export type Permission =
   | "settings.manage"
   | "analytics.view"
   | "costs.view"
+  | "performance.own"
+  | "performance.team"
   | "system.view"
   | "team.manage"
   | "audit.view"

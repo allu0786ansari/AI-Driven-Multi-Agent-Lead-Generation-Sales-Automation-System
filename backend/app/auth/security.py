@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import timedelta
 
 import bcrypt
@@ -38,16 +39,22 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def create_access_token(user_id: str, expires_minutes: int | None = None) -> str:
+@dataclass(frozen=True)
+class TokenClaims:
+    subject: str  # user_id
+    version: int  # must equal users.token_version, or the token has been revoked
+
+
+def create_access_token(user_id: str, version: int = 0, expires_minutes: int | None = None) -> str:
     settings = get_settings()
     now = utcnow()
     minutes = expires_minutes if expires_minutes is not None else settings.jwt_expire_minutes
-    claims = {"sub": user_id, "iat": now, "exp": now + timedelta(minutes=minutes)}
+    claims = {"sub": user_id, "ver": version, "iat": now, "exp": now + timedelta(minutes=minutes)}
     return jwt.encode(claims, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
-def decode_access_token(token: str) -> str:
-    """Return the user_id in the token. Raises jwt.PyJWTError if invalid or expired."""
+def decode_access_token(token: str) -> TokenClaims:
+    """Raises jwt.PyJWTError if the token is invalid or expired."""
     settings = get_settings()
     claims = jwt.decode(
         token,
@@ -55,4 +62,7 @@ def decode_access_token(token: str) -> str:
         algorithms=[settings.jwt_algorithm],
         options={"require": ["sub", "exp"]},
     )
-    return str(claims["sub"])
+    version = claims.get("ver", 0)  # tokens from before Week 7 have no version: treated as 0
+    if not isinstance(version, int):
+        raise jwt.InvalidTokenError("bad token version")
+    return TokenClaims(str(claims["sub"]), version)

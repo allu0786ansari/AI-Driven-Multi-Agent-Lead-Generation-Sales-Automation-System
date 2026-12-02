@@ -55,16 +55,18 @@ def normalize_phone(raw: str | None, default_country_code: str | None = None) ->
     return f"+{result}" if 11 <= len(result) <= 15 else None
 
 
-def find_or_create_by_phone(session: Session, user_id: str, phone: str) -> tuple[Lead, bool]:
+def find_or_create_by_phone(session: Session, business_id: str, phone: str) -> tuple[Lead, bool]:
     lead = session.scalar(
         select(Lead)
-        .where(Lead.user_id == user_id, Lead.contact_phone == phone)
+        .where(Lead.business_id == business_id, Lead.contact_phone == phone)
         .order_by(Lead.created_at)
         .limit(1)
     )
     if lead is not None:
         return lead, False
-    lead = Lead(user_id=user_id, contact_phone=phone, preferred_channel=Channel.WHATSAPP, qualify_slots={})
+    lead = Lead(
+        business_id=business_id, contact_phone=phone, preferred_channel=Channel.WHATSAPP, qualify_slots={}
+    )
     session.add(lead)
     session.flush()
     return lead, True
@@ -104,12 +106,12 @@ def customer_wrote(lead: Lead, at: datetime) -> None:
         lead.nurture_next_at = None
 
 
-def capture_whatsapp_message(session: Session, user_id: str, payload: dict[str, Any]) -> CaptureResult:
+def capture_whatsapp_message(session: Session, business_id: str, payload: dict[str, Any]) -> CaptureResult:
     msg = payload["message"]
     phone = normalize_phone("+" + str(msg.get("from", "")))
     if phone is None:
         raise ValueError(f"WhatsApp message without a valid sender number: {msg.get('from')!r}")
-    lead, created = find_or_create_by_phone(session, user_id, phone)
+    lead, created = find_or_create_by_phone(session, business_id, phone)
 
     profile_name = ((payload.get("contact") or {}).get("profile") or {}).get("name")
     if profile_name and not lead.name:
@@ -136,7 +138,7 @@ def capture_whatsapp_message(session: Session, user_id: str, payload: dict[str, 
 
     text, media_type = extract_whatsapp_text(msg)
     message = Message(
-        user_id=user_id,
+        business_id=business_id,
         lead_id=lead.lead_id,
         channel=Channel.WHATSAPP,
         direction=Direction.INBOUND,
@@ -172,7 +174,7 @@ def _opted_in(fields: dict[str, str], lead_data: dict[str, Any], optin_field: st
     return False
 
 
-def capture_lead_form(session: Session, user_id: str, lead_data: dict[str, Any]) -> CaptureResult:
+def capture_lead_form(session: Session, business_id: str, lead_data: dict[str, Any]) -> CaptureResult:
     settings = get_settings()
     fields = _field_map(lead_data)
     name = fields.get("full_name") or " ".join(
@@ -184,11 +186,13 @@ def capture_lead_form(session: Session, user_id: str, lead_data: dict[str, Any])
     lead = None
     created = False
     if meta_lead_id:
-        lead = session.scalar(select(Lead).where(Lead.user_id == user_id, Lead.meta_lead_id == meta_lead_id))
+        lead = session.scalar(
+            select(Lead).where(Lead.business_id == business_id, Lead.meta_lead_id == meta_lead_id)
+        )
     if lead is None and phone:
-        lead, created = find_or_create_by_phone(session, user_id, phone)
+        lead, created = find_or_create_by_phone(session, business_id, phone)
     if lead is None:
-        lead = Lead(user_id=user_id, preferred_channel=Channel.WHATSAPP, qualify_slots={})
+        lead = Lead(business_id=business_id, preferred_channel=Channel.WHATSAPP, qualify_slots={})
         session.add(lead)
         created = True
 
@@ -212,7 +216,7 @@ def capture_lead_form(session: Session, user_id: str, lead_data: dict[str, Any])
         lead.opt_in_at = now
         session.add(
             ConsentEvent(
-                user_id=user_id,
+                business_id=business_id,
                 lead_id=lead.lead_id,
                 type=ConsentType.OPT_IN,
                 channel=Channel.WHATSAPP,
@@ -284,34 +288,41 @@ def _scoped_column(channel: str):  # noqa: ANN202
 
 
 def find_or_create_by_scoped_id(
-    session: Session, user_id: str, channel: str, scoped_id: str, source: str
+    session: Session, business_id: str, channel: str, scoped_id: str, source: str
 ) -> tuple[Lead, bool]:
     column = _scoped_column(channel)
     lead = session.scalar(
-        select(Lead).where(Lead.user_id == user_id, column == scoped_id).order_by(Lead.created_at).limit(1)
+        select(Lead)
+        .where(Lead.business_id == business_id, column == scoped_id)
+        .order_by(Lead.created_at)
+        .limit(1)
     )
     if lead is not None:
         return lead, False
-    lead = Lead(user_id=user_id, preferred_channel=channel, source=source, qualify_slots={})
+    lead = Lead(business_id=business_id, preferred_channel=channel, source=source, qualify_slots={})
     setattr(lead, column.key, scoped_id)
     session.add(lead)
     session.flush()
     return lead, True
 
 
-def capture_comment(session: Session, user_id: str, info: CommentInfo) -> CaptureResult:
+def capture_comment(session: Session, business_id: str, info: CommentInfo) -> CaptureResult:
     """Create/find the commenter's lead and log the comment (media_type "comment")."""
     if info.channel == Channel.INSTAGRAM:
         # Instagram comment author IDs are the same IGSIDs that their DMs use.
-        lead, created = find_or_create_by_scoped_id(session, user_id, info.channel, info.author_id, "comment")
+        lead, created = find_or_create_by_scoped_id(
+            session, business_id, info.channel, info.author_id, "comment"
+        )
     else:
         lead = session.scalar(
-            select(Lead).where(Lead.user_id == user_id, Lead.facebook_user_id == info.author_id).limit(1)
+            select(Lead)
+            .where(Lead.business_id == business_id, Lead.facebook_user_id == info.author_id)
+            .limit(1)
         )
         created = lead is None
         if lead is None:
             lead = Lead(
-                user_id=user_id,
+                business_id=business_id,
                 preferred_channel=Channel.MESSENGER,
                 source=LeadSource.COMMENT,
                 facebook_user_id=info.author_id,
@@ -327,7 +338,7 @@ def capture_comment(session: Session, user_id: str, info: CommentInfo) -> Captur
     lead.last_activity_at = utcnow()
     customer_wrote(lead, info.created_at)
     message = Message(
-        user_id=user_id,
+        business_id=business_id,
         lead_id=lead.lead_id,
         channel=info.channel,
         direction=Direction.INBOUND,
@@ -345,14 +356,14 @@ def capture_comment(session: Session, user_id: str, info: CommentInfo) -> Captur
 
 
 def capture_meta_message(
-    session: Session, user_id: str, channel: str, payload: dict[str, Any]
+    session: Session, business_id: str, channel: str, payload: dict[str, Any]
 ) -> CaptureResult:
     """Instagram DM or Messenger message."""
     item = payload["messaging"]
     sender_id = str((item.get("sender") or {}).get("id", ""))
     if not sender_id:
         raise ValueError("message without sender id")
-    lead, created = find_or_create_by_scoped_id(session, user_id, channel, sender_id, LeadSource.DM)
+    lead, created = find_or_create_by_scoped_id(session, business_id, channel, sender_id, LeadSource.DM)
 
     msg = item.get("message") or {}
     postback = item.get("postback") or {}
@@ -370,7 +381,7 @@ def capture_meta_message(
     lead.last_activity_at = utcnow()
     customer_wrote(lead, sent_at)
     message = Message(
-        user_id=user_id,
+        business_id=business_id,
         lead_id=lead.lead_id,
         channel=channel,
         direction=Direction.INBOUND,

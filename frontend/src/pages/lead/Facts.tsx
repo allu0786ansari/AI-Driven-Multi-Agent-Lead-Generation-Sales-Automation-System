@@ -4,6 +4,7 @@ import { HeatBar, Score, StatusWord } from "../../components/heat";
 import { useToast } from "../../components/toasts";
 import { Button, Input } from "../../components/ui";
 import { api } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
 import {
   consentText,
   dateTime,
@@ -174,6 +175,7 @@ function HotCheck({ lead }: { lead: LeadDetail }) {
 }
 
 function Erase({ lead }: { lead: LeadDetail }) {
+  const canErase = useAuth().can("leads.erase"); // admins only
   const qc = useQueryClient();
   const toast = useToast();
   const [confirming, setConfirming] = useState(false);
@@ -213,6 +215,8 @@ function Erase({ lead }: { lead: LeadDetail }) {
             </Button>
           </div>
         </div>
+      ) : !canErase ? (
+        <p className="text-sm text-ink-3">If the customer asks you to delete their data, ask an admin to erase it.</p>
       ) : (
         <div className="flex flex-col items-start gap-2">
           <p className="text-sm text-ink-3">If the customer asks you to delete their data.</p>

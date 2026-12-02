@@ -135,10 +135,9 @@ def test_takeover_silences_assistant_and_release_resumes(
 
 
 def test_other_business_lead_is_404(client: TestClient, inbox: dict) -> None:
-    from app.auth.service import create_user
+    from tests.conftest import register_business
 
-    with session_scope() as s:
-        other = create_user(s, "other@example.com", "another-password")
+    other = register_business("other@example.com", "another-password")
     headers = {"Authorization": f"Bearer {create_access_token(other.user_id)}"}
     for method, path in (("get", ""), ("post", "/takeover"), ("patch", "")):
         kwargs = {"json": {"status": "lost"}} if method == "patch" else {}

@@ -28,34 +28,34 @@ class ContentLinks(BaseModel):
     links: dict[str, str] = Field(default_factory=dict, description="content ID -> product SKU")
 
 
-def get_links(session: Session, user_id: str) -> ContentLinks:
-    row = session.get(BusinessSetting, (user_id, SETTINGS_KEY))
+def get_links(session: Session, business_id: str) -> ContentLinks:
+    row = session.get(BusinessSetting, (business_id, SETTINGS_KEY))
     return ContentLinks.model_validate(row.value) if row else ContentLinks()
 
 
-def save_links(session: Session, user_id: str, links: ContentLinks) -> list[str]:
+def save_links(session: Session, business_id: str, links: ContentLinks) -> list[str]:
     """Saves the links; returns SKUs that do not exist in the catalog (nothing saved then)."""
-    skus = set(session.scalars(select(Product.sku).where(Product.user_id == user_id)))
+    skus = set(session.scalars(select(Product.sku).where(Product.business_id == business_id)))
     unknown = sorted({sku for sku in links.links.values() if sku not in skus})
     if unknown:
         return unknown
-    row = session.get(BusinessSetting, (user_id, SETTINGS_KEY))
+    row = session.get(BusinessSetting, (business_id, SETTINGS_KEY))
     value = links.model_dump()
     if row is None:
-        session.add(BusinessSetting(user_id=user_id, key=SETTINGS_KEY, value=value))
+        session.add(BusinessSetting(business_id=business_id, key=SETTINGS_KEY, value=value))
     else:
         row.value = value
     session.flush()
     return []
 
 
-def linked_product(session: Session, user_id: str, content_id: str | None) -> ProductRecord | None:
+def linked_product(session: Session, business_id: str, content_id: str | None) -> ProductRecord | None:
     if not content_id:
         return None
-    sku = get_links(session, user_id).links.get(str(content_id))
+    sku = get_links(session, business_id).links.get(str(content_id))
     if not sku:
         return None
-    row = session.scalar(select(Product).where(Product.user_id == user_id, Product.sku == sku))
+    row = session.scalar(select(Product).where(Product.business_id == business_id, Product.sku == sku))
     return ProductRecord.from_row(row) if row else None
 
 

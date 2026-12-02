@@ -28,8 +28,9 @@ Docker is the simpler way to run it on an always-on machine.
    INITIAL_USER_PASSWORD=a-long-password
    INITIAL_BUSINESS_NAME=Sharma Kitchen Store
    ```
-   On the first start the account is created and the catalog
-   (`CATALOG_PATH`, the sample by default) is loaded. Both happen only once.
+   On the first start this account is created as the business's **admin** and the
+   catalog (`CATALOG_PATH`, the sample by default) is loaded. Both happen only once.
+   Add your salespeople afterwards on the **Team** page (Week 7).
 3. From the project folder (where `docker-compose.yml` is):
    ```powershell
    docker compose up -d --build
@@ -80,7 +81,8 @@ file, not on the one in the volume.
 | Update after `git pull` | `docker compose up -d --build` (migrations run on start) |
 | Demo conversations | `docker compose exec app python -m scripts.simulate demo` |
 | Follow-ups planned | `docker compose exec app python -m scripts.nurture` |
-| Create another account | `docker compose exec app python -m scripts.create_user --email ravi@example.com` |
+| Add a person (normally on the Team page) | `docker compose exec app python -m scripts.create_user --email ravi@example.com --name Ravi --role salesperson` |
+| Locked out of every admin account | `docker compose exec app python -m scripts.create_user --email backup@example.com --role admin` |
 | Evaluation | `docker compose exec app python -m scripts.evaluate` |
 | Back up now / list | `docker compose exec app python -m scripts.backup` / `... backup list` |
 | Shell inside | `docker compose exec app sh` |

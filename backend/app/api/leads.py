@@ -12,15 +12,18 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.auth.deps import CurrentUser
+from app.auth.deps import CurrentPrincipal, allow
 from app.db.enums import Channel, LeadStatus, PricingCategory
 from app.db.models import Lead, LeadActivity, Message
 from app.db.session import get_db
+from app.domain.audit import AuditAction
+from app.domain.roles import Permission
 from app.leads import service
 from app.leads.erase import erase_personal_data
 from app.messaging.send_gate import Decision
 from app.nurture.agent import next_follow_up
 from app.nurture.config import get_config as get_nurture_config
+from app.services.audit import AuditService
 
 router = APIRouter(prefix="/api", tags=["leads"])
 
@@ -122,15 +125,15 @@ class LeadDetail(LeadSummary):
     hot_feedback: bool | None = None  # salesperson agreed (True) / disagreed (False) with "hot"
 
 
-def _get_lead(db: Session, user_id: str, lead_id: str) -> Lead:
+def _get_lead(db: Session, business_id: str, lead_id: str) -> Lead:
     lead = db.get(Lead, lead_id)
-    if lead is None or lead.user_id != user_id:
+    if lead is None or lead.business_id != business_id:
         raise HTTPException(status_code=404, detail="Lead not found")
     return lead
 
 
-def _filtered(user_id: str, view: View | None, status: str | None, channel: str | None, q: str | None):  # noqa: ANN202
-    query = select(Lead).where(Lead.user_id == user_id)
+def _filtered(business_id: str, view: View | None, status: str | None, channel: str | None, q: str | None):  # noqa: ANN202
+    query = select(Lead).where(Lead.business_id == business_id)
     if view == "needs_you":
         query = query.where(service.needs_you_condition())
     elif view == "open":
@@ -155,9 +158,9 @@ def _filtered(user_id: str, view: View | None, status: str | None, channel: str 
     return query
 
 
-@router.get("/leads", response_model=list[LeadSummary])
+@router.get("/leads", response_model=list[LeadSummary], dependencies=[allow(Permission.LEADS_VIEW)])
 def list_leads(
-    user: CurrentUser,
+    me: CurrentPrincipal,
     db: Annotated[Session, Depends(get_db)],
     view: View | None = None,
     status: str | None = None,
@@ -168,14 +171,14 @@ def list_leads(
 ) -> list[LeadSummary]:
     """Leads, most recent activity first. view: needs_you | open | closed | all."""
     rows = db.scalars(
-        _filtered(user.user_id, view, status, channel, q)
+        _filtered(me.business_id, view, status, channel, q)
         .order_by(Lead.last_activity_at.desc())
         .limit(limit)
         .offset(offset)
     ).all()
     ids = [r.lead_id for r in rows]
     latest = service.latest_messages(db, ids)
-    unread = service.unread_alert_counts(db, user.user_id, ids)
+    unread = service.unread_alert_counts(db, me.business_id, ids)
     out = []
     for r in rows:
         item = LeadSummary.model_validate(r, from_attributes=True)
@@ -191,18 +194,19 @@ def list_leads(
     return out
 
 
-@router.get("/leads/counts")
-def lead_counts(user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> dict[str, int]:
+@router.get("/leads/counts", dependencies=[allow(Permission.LEADS_VIEW)])
+def lead_counts(me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]) -> dict[str, int]:
     """Numbers for the inbox tabs."""
     by_status = dict(
         db.execute(
-            select(Lead.status, func.count()).where(Lead.user_id == user.user_id).group_by(Lead.status)
+            select(Lead.status, func.count()).where(Lead.business_id == me.business_id).group_by(Lead.status)
         ).all()
     )
 
     def count(cond) -> int:  # noqa: ANN001
         return (
-            db.scalar(select(func.count()).select_from(Lead).where(Lead.user_id == user.user_id, cond)) or 0
+            db.scalar(select(func.count()).select_from(Lead).where(Lead.business_id == me.business_id, cond))
+            or 0
         )
 
     total = sum(by_status.values())
@@ -217,15 +221,15 @@ def lead_counts(user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> d
     }
 
 
-@router.get("/leads/{lead_id}", response_model=LeadDetail)
-def get_lead(lead_id: str, user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> LeadDetail:
-    lead = _get_lead(db, user.user_id, lead_id)
+@router.get("/leads/{lead_id}", response_model=LeadDetail, dependencies=[allow(Permission.LEADS_VIEW)])
+def get_lead(lead_id: str, me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]) -> LeadDetail:
+    lead = _get_lead(db, me.business_id, lead_id)
     messages = db.scalars(select(Message).where(Message.lead_id == lead_id).order_by(Message.timestamp)).all()
     activity = db.scalars(
         select(LeadActivity).where(LeadActivity.lead_id == lead_id).order_by(LeadActivity.created_at)
     ).all()
     data = LeadSummary.model_validate(lead, from_attributes=True).model_dump()
-    data["unread_alerts"] = service.unread_alert_counts(db, user.user_id, [lead_id]).get(lead_id, 0)
+    data["unread_alerts"] = service.unread_alert_counts(db, me.business_id, [lead_id]).get(lead_id, 0)
     skip = {"messages", "activity", "reply_options", "default_channel", "follow_up", "hot_feedback"}
     extra = {k: getattr(lead, k) for k in LeadDetail.model_fields if k not in data and k not in skip}
     out_messages = []
@@ -240,7 +244,7 @@ def get_lead(lead_id: str, user: CurrentUser, db: Annotated[Session, Depends(get
         activity=[ActivityOut.model_validate(a, from_attributes=True) for a in activity],
         reply_options=[ReplyOptionOut(**vars(o)) for o in service.reply_options(db, lead)],
         default_channel=service.default_channel(db, lead),
-        follow_up=FollowUpOut(**vars(next_follow_up(db, lead, get_nurture_config(db, user.user_id)))),
+        follow_up=FollowUpOut(**vars(next_follow_up(db, lead, get_nurture_config(db, me.business_id)))),
         hot_feedback=service.hot_feedback(activity),
     )
 
@@ -251,37 +255,41 @@ class LeadPatch(BaseModel):
     name: str | None = Field(default=None, max_length=255)
 
 
-@router.patch("/leads/{lead_id}", response_model=LeadSummary)
+@router.patch("/leads/{lead_id}", response_model=LeadSummary, dependencies=[allow(Permission.LEADS_WORK)])
 def update_lead(
-    lead_id: str, patch: LeadPatch, user: CurrentUser, db: Annotated[Session, Depends(get_db)]
+    lead_id: str, patch: LeadPatch, me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]
 ) -> LeadSummary:
     """Change status (e.g. contacted, converted, lost), who it is assigned to, or the name."""
-    lead = _get_lead(db, user.user_id, lead_id)
+    lead = _get_lead(db, me.business_id, lead_id)
     fields = patch.model_fields_set
     if "status" in fields and patch.status is not None:
-        service.set_status(db, lead, patch.status, user.email)
+        service.set_status(db, lead, patch.status, me.email)
     if "assigned_to" in fields:
-        service.assign(db, lead, patch.assigned_to, user.email)
+        service.assign(db, lead, patch.assigned_to, me.email)
     if "name" in fields and patch.name:
         lead.name = patch.name.strip()
     db.commit()
     return LeadSummary.model_validate(lead, from_attributes=True)
 
 
-@router.post("/leads/{lead_id}/takeover", response_model=LeadSummary)
-def take_over(lead_id: str, user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> LeadSummary:
+@router.post(
+    "/leads/{lead_id}/takeover", response_model=LeadSummary, dependencies=[allow(Permission.LEADS_WORK)]
+)
+def take_over(lead_id: str, me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]) -> LeadSummary:
     """You handle this conversation; the assistant stops replying to this lead."""
-    lead = _get_lead(db, user.user_id, lead_id)
-    service.take_over(db, lead, user.email)
+    lead = _get_lead(db, me.business_id, lead_id)
+    service.take_over(db, lead, me.email)
     db.commit()
     return LeadSummary.model_validate(lead, from_attributes=True)
 
 
-@router.post("/leads/{lead_id}/release", response_model=LeadSummary)
-def release(lead_id: str, user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> LeadSummary:
+@router.post(
+    "/leads/{lead_id}/release", response_model=LeadSummary, dependencies=[allow(Permission.LEADS_WORK)]
+)
+def release(lead_id: str, me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]) -> LeadSummary:
     """Hand the conversation back to the assistant; it answers the customer's next message."""
-    lead = _get_lead(db, user.user_id, lead_id)
-    service.release(db, lead, user.email)
+    lead = _get_lead(db, me.business_id, lead_id)
+    service.release(db, lead, me.email)
     db.commit()
     return LeadSummary.model_validate(lead, from_attributes=True)
 
@@ -312,12 +320,14 @@ class ManualMessageOut(BaseModel):
     message: MessageOut | None = None
 
 
-@router.post("/leads/{lead_id}/message", response_model=ManualMessageOut)
+@router.post(
+    "/leads/{lead_id}/message", response_model=ManualMessageOut, dependencies=[allow(Permission.LEADS_WORK)]
+)
 def send_message(
     lead_id: str,
     body: ManualMessageIn,
     request: Request,
-    user: CurrentUser,
+    me: CurrentPrincipal,
     db: Annotated[Session, Depends(get_db)],
 ) -> ManualMessageOut:
     """Send your own message. Uses the same rules as the assistant (24h windows, opt-out, templates).
@@ -325,11 +335,11 @@ def send_message(
     Replying takes the conversation over from the assistant. Repeating a request
     with the same client_message_id never sends twice.
     """
-    lead = _get_lead(db, user.user_id, lead_id)
+    lead = _get_lead(db, me.business_id, lead_id)
     channel = body.channel or service.default_channel(db, lead) or Channel.WHATSAPP
     t = body.template
     result = service.send_manual(
-        db, lead, user.email, channel, body.client_message_id,
+        db, lead, me.email, channel, body.client_message_id,
         text=body.text,
         template_name=t.name if t else None,
         template_params=t.params if t else None,
@@ -355,16 +365,19 @@ class EraseOut(BaseModel):
     cancelled: int
 
 
-@router.delete("/leads/{lead_id}/personal-data", response_model=EraseOut)
-def erase(lead_id: str, user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> EraseOut:
+@router.delete(
+    "/leads/{lead_id}/personal-data", response_model=EraseOut, dependencies=[allow(Permission.LEADS_ERASE)]
+)
+def erase(lead_id: str, me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]) -> EraseOut:
     """Erase the customer's personal data (on their request). Cannot be undone.
 
     Keeps an anonymous row (source, product, score, status, dates, costs) for analytics.
     """
-    lead = _get_lead(db, user.user_id, lead_id)
+    lead = _get_lead(db, me.business_id, lead_id)
     if lead.erased_at is not None:
         raise HTTPException(status_code=409, detail="Personal data was already erased")
-    result = erase_personal_data(db, lead, user.email)
+    result = erase_personal_data(db, lead, me.email)
+    AuditService(db, me).record(AuditAction.LEAD_ERASED, target_type="lead", target_id=lead.lead_id)
     db.commit()
     return EraseOut(erased_at=lead.erased_at, **vars(result))
 
@@ -373,14 +386,16 @@ class FeedbackIn(BaseModel):
     agree: bool  # does the salesperson agree with the "hot" label?
 
 
-@router.post("/leads/{lead_id}/feedback", response_model=LeadSummary)
+@router.post(
+    "/leads/{lead_id}/feedback", response_model=LeadSummary, dependencies=[allow(Permission.LEADS_WORK)]
+)
 def hot_label_feedback(
-    lead_id: str, body: FeedbackIn, user: CurrentUser, db: Annotated[Session, Depends(get_db)]
+    lead_id: str, body: FeedbackIn, me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]
 ) -> LeadSummary:
     """Record whether this lead really is hot (measures proposal target: >= 80% agreement)."""
-    lead = _get_lead(db, user.user_id, lead_id)
+    lead = _get_lead(db, me.business_id, lead_id)
     service.record(
-        db, lead, user.email, "feedback", agree=body.agree, status=lead.status, score=lead.qualification_score
+        db, lead, me.email, "feedback", agree=body.agree, status=lead.status, score=lead.qualification_score
     )
     db.commit()
     return LeadSummary.model_validate(lead, from_attributes=True)

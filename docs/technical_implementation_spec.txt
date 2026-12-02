@@ -1,8 +1,28 @@
 TECHNICAL IMPLEMENTATION SPECIFICATION
 AI-Driven Multi-Agent Lead Generation & Sales Automation System
 ==================================================================
-Revision 8 - 22 October 2026 (Week 6 build)
+Revision 9 - 2 December 2026 (Week 7 build - Phase 2 begins)
 (Companion document to: project_proposal_ai_lead_gen_agent.txt)
+
+
+REVISION 9 NOTES (Week 7 build, first week of Phase 2 - see
+docs/DECISIONS.md D-041 to D-044 for the reasons)
+----------------------------------------------------------------
+- Phase 2 agreed: one business with a team (Admin, Salesperson),
+  layered class-based backend introduced as we build, admin panel,
+  lead assignment and team inbox, audit log and team analytics.
+  Section 5 has the Week 7-10 plan.
+- Section 1: layered backend (domain / repositories / services / API),
+  docs/architecture.md.
+- Section 3.2: /api/auth/me returns role, permissions and
+  must_change_password; POST /api/auth/password; /api/team; /api/audit.
+  Every /api route requires a named permission.
+- Section 4: the tenant column is business_id everywhere (was user_id);
+  4.5a replaced by 4.12 businesses, users (team members with roles) and
+  audit_log; lead_activity.actor_user_id.
+- Section 8: the data model notes follow the business/user split.
+- Section 11: roles and permissions, token revocation, forced password
+  change, audit log; migrations check foreign keys after running.
 
 
 REVISION 8 NOTES (changes made during the Week 6 build - see
@@ -172,6 +192,10 @@ Alerts:                SMTP email and/or Telegram Bot API; ALERTS_MODE=log
                        (default) only logs them and lists them in
                        GET /api/notifications (Rev 5)
 Local webhook tunnel:  ngrok with a static domain (free tier provides one)
+Code design (Rev 9):   Layered: app/domain (roles, permissions, Principal,
+                       errors), app/repositories (business-scoped data
+                       access), app/services (rules, permissions, audit),
+                       thin routes. docs/architecture.md (D-043)
 Hosting (prototype):   One always-on machine running backend + Ollama.
                        Do not use free tiers that sleep when idle.
 Packaging (Rev 8):     Docker image (multi-stage: dashboard built with
@@ -303,10 +327,37 @@ Logging:               Structured JSON logs with a per-lead trace ID;
 
 
 3.2 Frontend-facing API (dashboard -> backend)
+  Every route below except login, me, password and health requires a
+  named permission (Rev 9, D-043): Admin has all; Salesperson has
+  leads.view, leads.work, catalog.view, templates.view, nurture.view,
+  settings.view, analytics.view, notifications. Others get 403.
+
   POST /api/auth/login
-      - OAuth2 password form (username = email, password) -> JWT
+      - OAuth2 password form (username = email, password) -> JWT (with
+        the user's token_version) and must_change_password (Rev 9)
   GET  /api/auth/me
-      - The logged-in business account
+      - The signed-in person: user_id, business_id, email, name, role,
+        role_label, permissions, must_change_password, business_name,
+        last_login_at (Rev 9). Works with a temporary password; every
+        other route answers 403 "password_change_required" until changed.
+  POST /api/auth/password                (Rev 9)
+      - {current_password, new_password}: change your own password; other
+        devices are signed out, this one gets a new token
+
+  GET    /api/team                       (Rev 9, team.manage)
+      - Everyone in the business: email, name, role, is_active,
+        must_change_password, last_login_at, is_you
+  POST   /api/team
+      - {email, name, role} -> the member and a temporary password (shown
+        once). 409 if the email has an account.
+  PATCH  /api/team/{user_id}
+      - {name?, role?, is_active?}. 422 for your own role/deactivation and
+        for the last active admin. Deactivating signs the person out.
+  POST   /api/team/{user_id}/reset-password
+      - A new temporary password; signs the person out everywhere
+
+  GET  /api/audit?action=&actor_user_id=&before=&limit=   (Rev 9, audit.view)
+      - Audit entries, newest first (Section 4.12)
 
   GET  /api/health                       (no auth; ?deep=true checks LLM)
       - Database status, LLM provider, registered event handlers,
@@ -475,13 +526,13 @@ Logging:               Structured JSON logs with a per-lead trace ID;
 
 3.3 Internal interfaces (function signatures, prototype)
   router.dispatch(event: InboundEvent) -> None
-  capture.capture_whatsapp_message(session, user_id, payload) -> CaptureResult
-  capture.capture_lead_form(session, user_id, lead_data) -> CaptureResult
+  capture.capture_whatsapp_message(session, business_id, payload) -> CaptureResult
+  capture.capture_lead_form(session, business_id, lead_data) -> CaptureResult
       # (Rev 4: one function per source instead of normalize_lead)
-  capture.capture_comment(session, user_id, CommentInfo) -> CaptureResult
-  capture.capture_meta_message(session, user_id, channel, payload)
+  capture.capture_comment(session, business_id, CommentInfo) -> CaptureResult
+  capture.capture_meta_message(session, business_id, channel, payload)
       -> CaptureResult          # Instagram DM / Messenger
-  comments.handle_comment(session, user_id, CommentInfo) -> HandlerResult
+  comments.handle_comment(session, business_id, CommentInfo) -> HandlerResult
   engage.respond_to_message(session, capture, channel) -> HandlerResult
       # any channel: opt-out, takeover, ask-for-person, media, product reply
   qualify.process_message(session, lead, text, llm_slots, hits)
@@ -490,7 +541,7 @@ Logging:               Structured JSON logs with a per-lead trace ID;
       -> ScoreResult            # pure function, no LLM
   alerts.notify(session, lead, kind, reason, idempotency_key, last_message)
   sheets.sync_all() -> int      # leads mirror (worker, periodic)
-  nurture.run_nurture(as_of=None, user_id=None, now=None) -> counts
+  nurture.run_nurture(as_of=None, business_id=None, now=None) -> counts
       # Rev 7: worker pass; sends due follow-ups, schedules the rest
   nurture.next_follow_up(session, lead, config, now) -> FollowUp
       # due_at, step, template, sent, reason (why none)
@@ -498,8 +549,8 @@ Logging:               Structured JSON logs with a per-lead trace ID;
   consent.record_opt_in(session, lead, source, wording, channel)
   slots.needs_support(text) -> bool   # complaint / order problem -> handoff
   erase.erase_personal_data(session, lead, actor) -> EraseResult
-  analytics.summary(session, user_id, days) / analytics.costs(...)
-  rag.get_product_context(session, user_id, query, top_k=3,
+  analytics.summary(session, business_id, days) / analytics.costs(...)
+  rag.get_product_context(session, business_id, query, top_k=3,
       filters: ProductFilters | None = None) -> list[RetrievedProduct]
   responder.generate_product_reply(session, lead, customer_text)
       -> ReplyOutcome           # text, source llm|fallback|holding, products
@@ -524,13 +575,14 @@ Logging:               Structured JSON logs with a per-lead trace ID;
 
 4. DATA SCHEMA
 --------------------
-The database is the system of record. Every table carries user_id from day
-one (single value in the prototype) so multi-tenancy later needs no
-migration of existing rows.
+The database is the system of record. Every table carries business_id (the
+tenant; called user_id until Rev 9, same values) so several businesses
+later need no migration of existing rows. Business tables are read through
+BusinessScopedRepository, which applies the filter to every query.
 
 4.1 leads (mirrored to Google Sheets; maps onto future CRM fields)
   lead_id                 - unique identifier (UUID)
-  user_id                 - business/tenant identifier
+  business_id                 - business/tenant identifier
   name                    - lead's name
   contact_phone           - WhatsApp-reachable number (E.164 format)
   contact_email           - optional
@@ -583,7 +635,7 @@ migration of existing rows.
   erased_at               - personal data erased on request (Rev 7, D-032)
 
 4.2 products (feeds the vector store)
-  product_id, user_id, sku (business's own product code; unique per
+  product_id, business_id, sku (business's own product code; unique per
   business; the key used when re-importing the catalog - Rev 3), name,
   category, price, currency, description, key_attributes (JSON: size,
   colour, material, ...), stock_status (in_stock | low_stock |
@@ -591,7 +643,7 @@ migration of existing rows.
   last_updated
 
 4.3 messages (conversation log, one row per message, all channels)
-  message_id, user_id, lead_id, channel (whatsapp | instagram |
+  message_id, business_id, lead_id, channel (whatsapp | instagram |
   messenger), direction (inbound | outbound), sender (agent | lead |
   salesperson | system | nurture (follow-ups, Rev 7)), text, media_type (none | image | audio | ...),
   platform_message_id, template_name (if a template), pricing_category
@@ -608,13 +660,13 @@ migration of existing rows.
     to 0 and the lead's running total is corrected.
 
 4.4 consent_events (audit trail)
-  event_id, user_id, lead_id, type (opt_in | opt_out), channel, source,
+  event_id, business_id, lead_id, type (opt_in | opt_out), channel, source,
   wording_shown, timestamp
 
 4.5 inbound_events (webhook de-duplication AND work queue - Rev 3, D-002)
   id, platform_event_id (unique, e.g. "whatsapp.message:<wamid>",
   "whatsapp.status:<wamid>:<status>", "page.leadgen:<leadgen_id>",
-  "instagram.comment:<comment_id>"), user_id (null if no business user
+  "instagram.comment:<comment_id>"), business_id (null if no business user
   existed yet), endpoint, event_type, payload (JSON), trace_id, status
   (pending | processing | processed | ignored | retry | failed), attempts,
   next_attempt_at, received_at, processed_at, error, result_note (what
@@ -624,9 +676,7 @@ migration of existing rows.
   - An event stuck in "processing" for 5 minutes (server killed mid-run)
     is picked up again.
 
-4.5a users (from Section 8.3, needed now for login)
-  user_id, email (unique, lower-case), password_hash (bcrypt),
-  business_name, product_category, is_active, created_at
+4.5a (replaced by 4.12 in Rev 9)
 
 4.6 Google Sheets mirror
   One row per lead with a subset of 4.1 (no tokens, no full conversation
@@ -639,34 +689,51 @@ migration of existing rows.
   Sheet tab; rewritten only when the content changed.
 
 4.8 business_settings (Rev 5)
-  user_id + key (primary key), value (JSON), updated_at. Keys:
+  business_id + key (primary key), value (JSON), updated_at. Keys:
   "qualification" (rules, see 3.2), "content_products" (post/ad -> SKU
   links), "sheets_sync" (hash and row count of the last mirror write),
   "nurture" (follow-up rules - Rev 7).
 
 4.9 notifications (Rev 5, D-019)
-  notification_id, user_id, lead_id, kind (hot_lead | handoff |
+  notification_id, business_id, lead_id, kind (hot_lead | handoff |
   customer_replied | message_failed - Rev 8), title, body, idempotency_key (unique), status
   (queued | sent | logged | failed), channels_sent (JSON list), attempts,
   next_attempt_at, error, read_at (set when the salesperson opens the
   lead or the Alerts page - Rev 6), created_at, sent_at.
 
 4.10 lead_activity (Rev 6, D-023)
-  activity_id, user_id, lead_id, actor (salesperson's email or "system"),
+  activity_id, business_id, lead_id, actor (salesperson's email or "system"),
   kind (status | assign | takeover | release | message), detail (JSON,
   e.g. {"from": "hot", "to": "converted"}), created_at. Shown in the
   conversation between messages; later input for analytics.
 
 4.11 meta_events (Rev 8, D-038)
-  event_id, user_id, lead_id, kind (crm | messaging), stage (lead |
+  event_id, business_id, lead_id, kind (crm | messaging), stage (lead |
   qualified | contacted | bought | lost), event_name, payload (the
   Conversions API event, JSON; emptied when the lead's data is erased),
   idempotency_key (unique: one event per lead, kind and stage), status
   (queued | sent | logged | failed | cancelled), attempts,
   next_attempt_at, error, created_at, sent_at.
 
+4.12 businesses, users, audit_log (Rev 9, D-041, D-042)
+  businesses: business_id (the old users.user_id), business_name,
+    product_category, is_active, created_at.
+  users (people who sign in): user_id, business_id, email (unique,
+    lower-case), name, password_hash (bcrypt), role (admin | salesperson),
+    is_active, must_change_password, token_version (in every token;
+    raised on deactivate / password reset / password change, which
+    revokes older tokens), created_at, last_login_at.
+  audit_log (append-only): audit_id, business_id, actor_user_id (null for
+    the system), actor (email or "system"), action (auth.login,
+    auth.login_failed, auth.password_changed, team.user_created,
+    team.user_updated, team.user_deactivated, team.user_reactivated,
+    team.password_reset, settings.changed, catalog.product_changed,
+    lead.erased, nurture.run), target_type, target_id, detail (JSON, never
+    a password), ip, created_at.
+  lead_activity gains actor_user_id (who did it).
+
 4.7 product_embeddings (Rev 4, D-007)
-  product_id (PK, deleted with the product), user_id, model (e.g.
+  product_id (PK, deleted with the product), business_id, model (e.g.
   "hashing-v1-512", "ollama:bge-m3"), dim, vector (JSON list of floats,
   L2-normalized), text_hash (SHA-256 of the product's searchable text),
   updated_at.
@@ -758,6 +825,26 @@ Week 6 - Buffer / stakeholder demo prep             (done, Rev 8)
   - Final model choice: waiting for the stakeholder's evaluation report
     on their own machine and messages (D-040)
 
+PHASE 2 (Rev 9) - one business, a team of Admins and Salespeople
+
+Week 7 - Team accounts and roles                     (done, Rev 9)
+  - businesses split from users; roles; permissions on every route
+  - Team page: add (temporary password), role, deactivate, reset password
+  - Forced password change; token revocation; audit log + API
+  - Layered design: domain, repositories, services (D-043)
+Week 8 - Lead assignment and team inbox
+  - Each lead has an owner; automatic round-robin / least-busy
+    assignment; reassign; "My leads"; a salesperson sees only their own
+    and unassigned leads; alerts to the assigned person
+  - LeadService, LeadRepository, assignment strategies (one interface)
+Week 9 - Admin panel
+  - Business settings, follow-up rules, alert routing, message rates,
+    templates and catalog editing in the dashboard; login lockout
+  - Messaging channels behind one Channel interface; typed settings
+Week 10 - Audit log page and team analytics
+  - Audit page with filters; per-salesperson first-reply time, leads
+    handled, sales, win rate; team lifecycle tests and permission drills
+
 
 6. NOTES ON PRODUCTION MIGRATION (kept in sync with proposal Section 6)
 ----------------------------------------------------------------------------
@@ -793,8 +880,9 @@ Week 6 - Buffer / stakeholder demo prep             (done, Rev 8)
 8. MULTI-TENANT USER CONNECTIONS & CREDENTIALS (LATER PHASE)
 ----------------------------------------------------------------
 Status: deferred until the stakeholder decides to offer the system to other
-businesses. What IS done now: user_id on every table (Section 4) and all
-queries filtered by it, plus encrypted token storage. Everything else in
+businesses (Phase 2 chose one business with a team). What IS done now:
+business_id on every table (Section 4), businesses separate from the people
+who sign in (Rev 9), and business-scoped repositories. Everything else in
 this section is design guidance for that later phase.
 
 8.1 What a user profile consists of
@@ -821,7 +909,7 @@ this section is design guidance for that later phase.
     Connect Instagram/Facebook:
       User clicks "Connect" -> Meta login dialog -> user grants requested
       permissions -> backend exchanges the code for tokens -> tokens are
-      encrypted and stored against user_id.
+      encrypted and stored against business_id.
       Serving other businesses requires Meta App Review and Advanced Access
       for each permission used (e.g. comment management, messaging, lead
       retrieval, ads read).
@@ -845,15 +933,15 @@ this section is design guidance for that later phase.
       may be unavoidable; validate it immediately on entry.
 
 8.3 Data model
-    users          (user_id, email, password_hash, business_name,
-                    product_category, created_at)
-    connections    (connection_id, user_id, platform, encrypted_token,
+    businesses     (business_id, business_name, product_category, ...)
+    users          (user_id, business_id, email, role, ... - Section 4.12)
+    connections    (connection_id, business_id, platform, encrypted_token,
                     encrypted_refresh_token, external_account_id, scopes,
                     status, expires_at, last_checked_at, connected_at)
     leads, products, messages, consent_events, inbound_events
-                   (as Section 4, all with user_id)
+                   (as Section 4, all with business_id)
 
-  Every read and write is filtered by the logged-in user's user_id;
+  Every read and write is filtered by the logged-in user's business_id;
   enforce this in one data-access layer (or Postgres row-level security),
   not in each endpoint.
 
@@ -1016,6 +1104,15 @@ Instagram / Facebook
   gets a "Not delivered" alert (Rev 8, D-039).
 - Docker: runs as a non-root user; refuses to start with the default or
   a short JWT_SECRET; port published on 127.0.0.1 only (D-036).
+- Roles and permissions (Rev 9, D-041): every /api route requires a
+  named permission, and services check again. Tokens carry the user's
+  token_version: deactivating someone, resetting or changing a password
+  revokes older tokens at once. A temporary password must be changed
+  before anything else works. At least one active admin always remains.
+- Audit log (Rev 9, D-042): sign-ins (failed ones too, never the
+  password), team changes, settings, catalog, erasures; append-only.
+- Migrations on SQLite run with foreign keys off and finish with
+  PRAGMA foreign_key_check; a broken reference stops the start-up (D-044).
 - Personal data masked in logs; Sheets mirror shared only with named
   salesperson accounts.
 - Data erasure endpoint (Section 3.2) and retention period agreed with the

@@ -175,15 +175,15 @@ def respond_to_message(session: Session, capture: CaptureResult, channel: str) -
         return HandlerResult(note=f"{label} handed off to a human ({result.decision})")
 
     if channel == Channel.WHATSAPP and lead.ad_id and not lead.product_interest:
-        linked = linked_product(session, lead.user_id, lead.ad_id)  # Click-to-WhatsApp ad -> product
+        linked = linked_product(session, lead.business_id, lead.ad_id)  # Click-to-WhatsApp ad -> product
         if linked is not None:
             apply_link(lead, linked)
-    retrieved = retrieve_for_message(session, lead.user_id, text or "", lead.product_interest)
+    retrieved = retrieve_for_message(session, lead.business_id, text or "", lead.product_interest)
     question = preview_next_question(session, lead, text or "", retrieved[0])
     ask_opt_in = (
         question is None
         and may_ask_opt_in(lead, channel)
-        and get_nurture_config(session, lead.user_id).enabled
+        and get_nurture_config(session, lead.business_id).enabled
     )
     outcome = generate_product_reply(
         session,

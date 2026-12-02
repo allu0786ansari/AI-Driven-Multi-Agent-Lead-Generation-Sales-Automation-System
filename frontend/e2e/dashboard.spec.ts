@@ -224,6 +224,51 @@ test("erase a customer's personal data on request", async ({ page }) => {
   await page.screenshot({ path: `${SHOTS}/13-erased.png` });
 });
 
+test("team: an admin adds a salesperson, who chooses a password and sees only their pages", async ({ page, browser }) => {
+  page.on("dialog", (d) => d.accept()); // "Deactivate …?" confirmations
+  await signIn(page);
+  await page.getByRole("navigation", { name: "Main" }).first().getByRole("link", { name: "Team" }).click();
+  await page.getByRole("button", { name: "Add a person" }).click();
+  const email = `ravi.${Date.now()}@store.test`;
+  await page.getByLabel("Name").fill("Ravi E2E");
+  await page.getByLabel(/^Email/).fill(email);
+  await page.getByRole("button", { name: "Add and make a password" }).click();
+  const temporary = (await page.getByTestId("temporary-password").textContent())!.trim();
+  expect(temporary).toMatch(/^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
+  await page.screenshot({ path: `${SHOTS}/15-team-added.png` });
+
+  const ravi = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  await ravi.goto("/login");
+  await ravi.getByLabel("Email").fill(email);
+  await ravi.getByLabel("Password").fill(temporary);
+  await ravi.getByRole("button", { name: "Sign in" }).click();
+  await expect(ravi.getByRole("heading", { name: "Choose your password" })).toBeVisible();
+  await ravi.getByLabel("Current password").fill(temporary);
+  await ravi.getByLabel("New password", { exact: true }).fill("ravi-own-password");
+  await ravi.getByLabel("New password again").fill("ravi-own-password");
+  await ravi.getByRole("button", { name: "Save and continue" }).click();
+  await expect(ravi).toHaveURL(/\/leads/);
+  const nav = ravi.getByRole("navigation", { name: "Main" }).first();
+  await expect(nav.getByText("Ravi E2E")).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Team" })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Activity" })).toHaveCount(0);
+  await ravi.goto("/products");
+  await expect(ravi.getByRole("heading", { name: "Products" })).toBeVisible();
+  await expect(ravi.getByRole("button", { name: "Add product" })).toHaveCount(0);
+  await ravi.goto("/team"); // typed by hand: sent back to the leads
+  await expect(ravi).toHaveURL(/\/leads/);
+  await ravi.screenshot({ path: `${SHOTS}/16-salesperson-view.png` });
+
+  await page.reload();
+  const row = page.getByRole("row", { name: /Ravi E2E/ });
+  await expect(row.getByText("Active")).toBeVisible();
+  await row.getByRole("button", { name: "Deactivate" }).click();
+  await expect(row.getByRole("button", { name: "Reactivate" })).toBeVisible();
+  await ravi.goto("/alerts"); // signed out on the next request
+  await expect(ravi).toHaveURL(/\/login/);
+  await ravi.context().close();
+});
+
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
@@ -247,5 +292,12 @@ test.describe("phone", () => {
     await expect(page.getByRole("img", { name: /New leads per day/ })).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/17-phone-analytics.png`, fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    // Week 7: the rest of the pages, the account and Sign out are under "You".
+    await page.getByRole("link", { name: "You" }).click();
+    await expect(page.getByRole("heading", { name: "Your account" })).toBeVisible();
+    for (const name of ["Settings", "Team", "Activity"]) await expect(page.getByRole("link", { name })).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/18-phone-account.png`, fullPage: true });
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page).toHaveURL(/\/login/);
   });
 });

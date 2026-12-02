@@ -11,12 +11,15 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.auth.deps import CurrentUser
+from app.auth.deps import CurrentPrincipal, allow
 from app.db.base import utcnow
 from app.db.enums import Sender
 from app.db.models import Message
-from app.db.session import get_db
+from app.db.session import get_db, session_scope
+from app.domain.audit import AuditAction
+from app.domain.roles import Permission
 from app.nurture.agent import planned, run_nurture
+from app.services.audit import AuditService
 
 router = APIRouter(prefix="/api/nurture", tags=["follow-ups"])
 
@@ -34,17 +37,17 @@ class UpcomingOut(BaseModel):
     sent_last_7_days: int
 
 
-@router.get("/upcoming", response_model=UpcomingOut)
+@router.get("/upcoming", response_model=UpcomingOut, dependencies=[allow(Permission.NURTURE_VIEW)])
 def upcoming(
-    user: CurrentUser,
+    me: CurrentPrincipal,
     db: Annotated[Session, Depends(get_db)],
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> UpcomingOut:
     """Follow-ups planned next (earliest first, worked out now) and how many were sent in the last 7 days."""
-    rows = planned(db, user.user_id, limit)
+    rows = planned(db, me.business_id, limit)
     sent = db.scalar(
         select(func.count()).where(
-            Message.user_id == user.user_id,
+            Message.business_id == me.business_id,
             Message.sender == Sender.NURTURE,
             Message.timestamp >= utcnow() - timedelta(days=7),
         )
@@ -64,10 +67,12 @@ def upcoming(
     )
 
 
-@router.post("/run")
-async def run_now(user: CurrentUser, request: Request) -> dict[str, int]:
+@router.post("/run", dependencies=[allow(Permission.NURTURE_RUN)])
+async def run_now(me: CurrentPrincipal, request: Request) -> dict[str, int]:
     """Check for due follow-ups now instead of waiting for the next automatic check."""
-    counts = await run_in_threadpool(run_nurture, None, user.user_id)
+    counts = await run_in_threadpool(run_nurture, None, me.business_id)
+    with session_scope() as s:
+        AuditService(s, me).record(AuditAction.NURTURE_RUN, **counts)
     worker = getattr(request.app.state, "worker", None)
     if worker is not None and counts.get("sent"):
         worker.wake()

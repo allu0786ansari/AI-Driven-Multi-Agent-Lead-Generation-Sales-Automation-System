@@ -11,7 +11,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.analytics import service as analytics
-from app.auth.service import create_user
 from app.db.base import utcnow
 from app.db.enums import ConsentType, DeliveryStatus, LeadSource, LeadStatus, NotificationKind, Sender
 from app.db.models import ConsentEvent, InboundEvent, Lead, LeadActivity, Message, Notification
@@ -84,9 +83,11 @@ def test_erase_personal_data(client: TestClient, catalog, auth_headers) -> None:
 
 
 def test_erase_is_per_business(client: TestClient, catalog, auth_headers) -> None:  # noqa: ANN001
+    from tests.conftest import register_business
+
+    other = register_business("other@example.com", "another-password-123", "Other")
     with session_scope() as s:
-        other = create_user(s, "other@example.com", "another-password-123", "Other", "")
-        lead = Lead(user_id=other.user_id, contact_phone="+919811111111", name="Not yours")
+        lead = Lead(business_id=other.business_id, contact_phone="+919811111111", name="Not yours")
         s.add(lead)
         s.flush()
         lead_id = lead.lead_id
@@ -103,19 +104,19 @@ def _msg(
 ) -> None:  # noqa: ANN001
     s.add(
         Message(
-            user_id=lead.user_id, lead_id=lead.lead_id, channel=lead.preferred_channel or "whatsapp",
+            business_id=lead.business_id, lead_id=lead.lead_id, channel=lead.preferred_channel or "whatsapp",
             direction=direction, sender=sender, text="x", timestamp=at, estimated_cost=Decimal(cost),
             pricing_category=category, delivery_status="sent" if direction == "outbound" else "received",
         )
     )  # fmt: skip
 
 
-def _scenario(user_id: str) -> dict[str, str]:
+def _scenario(business_id: str) -> dict[str, str]:
     now = utcnow()
     with session_scope() as s:
 
         def lead(**kw) -> Lead:  # noqa: ANN003
-            obj = Lead(user_id=user_id, **kw)
+            obj = Lead(business_id=business_id, **kw)
             s.add(obj)
             s.flush()
             return obj
@@ -139,8 +140,12 @@ def _scenario(user_id: str) -> dict[str, str]:
         t = now - timedelta(hours=5)
         _msg(s, c, t, "inbound", Sender.LEAD)
         _msg(s, c, t + timedelta(seconds=120), "outbound", Sender.AGENT, "0", "free")
-        s.add(ConsentEvent(user_id=user_id, lead_id=c.lead_id, type=ConsentType.OPT_OUT, channel="instagram"))
-        s.add(Notification(user_id=user_id, lead_id=c.lead_id, kind=NotificationKind.HANDOFF, title="t",
+        s.add(
+            ConsentEvent(
+                business_id=business_id, lead_id=c.lead_id, type=ConsentType.OPT_OUT, channel="instagram"
+            )
+        )
+        s.add(Notification(business_id=business_id, lead_id=c.lead_id, kind=NotificationKind.HANDOFF, title="t",
                            body="b", idempotency_key="h1"))  # fmt: skip
 
         lead(
@@ -151,7 +156,7 @@ def _scenario(user_id: str) -> dict[str, str]:
 
 def test_summary(client: TestClient, user, auth_headers) -> None:  # noqa: ANN001
     """Lead-form lead B: first response is measured from the form, even though B wrote later (bug found here)."""
-    ids = _scenario(user.user_id)
+    ids = _scenario(user.business_id)
     assert (
         client.post(f"/api/leads/{ids['a']}/feedback", json={"agree": True}, headers=auth_headers).status_code
         == 200
@@ -189,7 +194,7 @@ def test_summary(client: TestClient, user, auth_headers) -> None:  # noqa: ANN00
 
 
 def test_costs(client: TestClient, user, auth_headers) -> None:  # noqa: ANN001
-    _scenario(user.user_id)
+    _scenario(user.business_id)
     r = client.get("/api/analytics/costs?days=30", headers=auth_headers).json()
     assert Decimal(r["total"]) == Decimal("1.73") and r["messages"] == 4
     assert r["by_category"]["marketing"]["messages"] == 2
@@ -213,7 +218,7 @@ def test_empty_analytics(client: TestClient, user, auth_headers) -> None:  # noq
 def test_daily_buckets_use_business_time_zone(user) -> None:  # noqa: ANN001
     now = utcnow().replace(hour=20, minute=0, second=0, microsecond=0)  # 01:30 IST the next day
     with session_scope() as s:
-        s.add(Lead(user_id=user.user_id, created_at=now - timedelta(minutes=10)))  # 01:20 IST
+        s.add(Lead(business_id=user.business_id, created_at=now - timedelta(minutes=10)))  # 01:20 IST
         s.flush()
-        r = analytics.summary(s, user.user_id, 2, now=now)
+        r = analytics.summary(s, user.business_id, 2, now=now)
     assert [d["leads"] for d in r["daily"]] == [0, 1]

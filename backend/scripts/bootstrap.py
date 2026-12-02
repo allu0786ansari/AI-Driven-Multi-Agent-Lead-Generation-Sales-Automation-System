@@ -63,10 +63,10 @@ def migrate() -> None:
 def first_account_and_catalog() -> None:
     from sqlalchemy import func, select
 
-    from app.auth.service import create_user
     from app.catalog.loader import CatalogError, import_catalog, load_catalog_file
     from app.db.models import Product, User
     from app.db.session import init_engine, session_scope
+    from app.services.team import BusinessService
 
     init_engine(get_settings().database_url)
     with session_scope() as s:
@@ -84,17 +84,19 @@ def first_account_and_catalog() -> None:
                 _say("INITIAL_USER_PASSWORD must be at least 10 characters; no account created")
                 return
             name = os.getenv("INITIAL_BUSINESS_NAME") or get_settings().business_name
-            users = [create_user(s, email, password, name, "")]
-            _say(f"created the first account: {email}")
+            users = [
+                BusinessService(s).register(admin_email=email, admin_password=password, business_name=name)
+            ]
+            _say(f"created the first account (admin): {email}")
         user = users[0]
         if os.getenv("LOAD_CATALOG_ON_START", "true").strip().lower() in ("0", "false", "no"):
             return
-        has_products = s.scalar(select(func.count()).where(Product.user_id == user.user_id))
+        has_products = s.scalar(select(func.count()).where(Product.business_id == user.business_id))
         if has_products:
             return
         path = get_settings().catalog_path
         try:
-            result = import_catalog(s, user.user_id, load_catalog_file(path))
+            result = import_catalog(s, user.business_id, load_catalog_file(path))
         except (CatalogError, OSError) as exc:
             _say(
                 f"catalog not loaded ({exc}); add products on the Products page or with scripts.load_catalog"

@@ -22,13 +22,13 @@ from app.db.models import Lead, Notification
 from app.db.session import session_scope
 from app.integrations.errors import ExternalAPIError
 from app.sheets import mirror
-from app.sheets.mirror import CsvWriter, GoogleSheetsWriter, build_rows, sync_all, sync_user
+from app.sheets.mirror import CsvWriter, GoogleSheetsWriter, build_rows, sync_all, sync_business
 
 
-def _lead(user_id: str, **kw) -> str:  # noqa: ANN003
+def _lead(business_id: str, **kw) -> str:  # noqa: ANN003
     with session_scope() as s:
         lead = Lead(
-            user_id=user_id,
+            business_id=business_id,
             name="Priya",
             contact_phone="+919876543210",
             qualify_slots={"city": "Chennai"},
@@ -50,7 +50,7 @@ def _notes() -> list[Notification]:
 
 
 def test_notify_is_idempotent_and_body_has_details(user) -> None:  # noqa: ANN001
-    lead_id = _lead(user.user_id, qualification_score=82, status="hot")
+    lead_id = _lead(user.business_id, qualification_score=82, status="hot")
     _notify(lead_id)
     _notify(lead_id)
     [n] = _notes()
@@ -63,7 +63,7 @@ def test_notify_is_idempotent_and_body_has_details(user) -> None:  # noqa: ANN00
 
 
 def test_log_mode_marks_logged(user) -> None:  # noqa: ANN001
-    _notify(_lead(user.user_id))
+    _notify(_lead(user.business_id))
     assert deliver_notifications() == {"logged": 1}
     assert deliver_notifications() == {}
 
@@ -71,7 +71,7 @@ def test_log_mode_marks_logged(user) -> None:  # noqa: ANN001
 def test_live_mode_sends_to_all_channels_and_retries_failures(user, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
     email, telegram = FakeAlertSender("email"), FakeAlertSender("telegram", fail=True)
     monkeypatch.setattr(notify_mod, "get_alert_senders", lambda: (email, telegram))
-    _notify(_lead(user.user_id))
+    _notify(_lead(user.business_id))
     assert deliver_notifications() == {"queued": 1}  # telegram failed -> retry later
     [n] = _notes()
     assert n.channels_sent == ["email"] and "telegram" in n.error
@@ -137,16 +137,16 @@ def test_email_sender(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_build_rows_and_csv_mirror(user, tmp_path: Path) -> None:  # noqa: ANN001
-    _lead(user.user_id, status="hot", qualification_score=80, conversation_summary="Wants: Kettle")
+    _lead(user.business_id, status="hot", qualification_score=80, conversation_summary="Wants: Kettle")
     with session_scope() as s:
-        rows = build_rows(s, user.user_id)
+        rows = build_rows(s, user.business_id)
     assert rows[0][:3] == ["Lead ID", "Name", "Phone"] and rows[1][1] == "Priya"
     out = tmp_path / "mirror.csv"
     writer = CsvWriter(str(out))
     with session_scope() as s:
-        assert sync_user(s, user.user_id, writer) is True
+        assert sync_business(s, user.business_id, writer) is True
     with session_scope() as s:
-        assert sync_user(s, user.user_id, writer) is False  # nothing changed -> no write
+        assert sync_business(s, user.business_id, writer) is False  # nothing changed -> no write
     raw = out.read_bytes()
     assert raw.startswith(b"\xef\xbb\xbf")  # BOM so Excel reads UTF-8
     with out.open(encoding="utf-8-sig", newline="") as fh:
@@ -155,7 +155,7 @@ def test_build_rows_and_csv_mirror(user, tmp_path: Path) -> None:  # noqa: ANN00
 
 
 def test_locked_csv_is_retried_not_crashing(user, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
-    _lead(user.user_id)
+    _lead(user.business_id)
 
     def locked(*a, **k):  # noqa: ANN002, ANN003, ANN202
         raise PermissionError("in use")

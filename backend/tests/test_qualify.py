@@ -117,10 +117,10 @@ def test_config_validation() -> None:
 
 def test_config_saved_per_business(user) -> None:  # noqa: ANN001
     with session_scope() as s:
-        assert get_config(s, user.user_id).hot_threshold == 70
-        save_config(s, user.user_id, QualificationConfig(hot_threshold=60, warm_threshold=30))
+        assert get_config(s, user.business_id).hot_threshold == 70
+        save_config(s, user.business_id, QualificationConfig(hot_threshold=60, warm_threshold=30))
     with session_scope() as s:
-        assert get_config(s, user.user_id).hot_threshold == 60
+        assert get_config(s, user.business_id).hot_threshold == 60
 
 
 def test_settings_api(client: TestClient, auth_headers: dict) -> None:
@@ -136,16 +136,16 @@ def test_settings_api(client: TestClient, auth_headers: dict) -> None:
     assert client.get("/api/settings/qualification").status_code == 401
 
 
-def _lead(user_id: str, **kw) -> str:  # noqa: ANN003
+def _lead(business_id: str, **kw) -> str:  # noqa: ANN003
     with session_scope() as s:
-        lead = Lead(user_id=user_id, qualify_slots={}, contact_phone="+919800011111", **kw)
+        lead = Lead(business_id=business_id, qualify_slots={}, contact_phone="+919800011111", **kw)
         s.add(lead)
         s.flush()
         return lead.lead_id
 
 
 def test_process_message_updates_lead_and_flags_hot_once(catalog) -> None:  # noqa: ANN001
-    lead_id = _lead(catalog.user_id)
+    lead_id = _lead(catalog.business_id)
     with session_scope() as s:
         lead = s.get(Lead, lead_id)
         q1 = process_message(s, lead, "air fryer price?")
@@ -162,7 +162,7 @@ def test_process_message_updates_lead_and_flags_hot_once(catalog) -> None:  # no
 
 
 def test_salesperson_status_not_overwritten(catalog) -> None:  # noqa: ANN001
-    lead_id = _lead(catalog.user_id, status="converted")
+    lead_id = _lead(catalog.business_id, status="converted")
     with session_scope() as s:
         lead = s.get(Lead, lead_id)
         q = process_message(s, lead, "order 3 pcs today Chennai budget 20000")

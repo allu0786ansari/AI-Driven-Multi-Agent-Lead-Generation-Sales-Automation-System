@@ -75,7 +75,7 @@ def erase_personal_data(session: Session, lead: Lead, actor: str) -> EraseResult
     needles = [n for n in identifiers + message_ids if n]
     events = 0
     if needles:
-        rows = session.scalars(select(InboundEvent).where(InboundEvent.user_id == lead.user_id)).all()
+        rows = session.scalars(select(InboundEvent).where(InboundEvent.business_id == lead.business_id)).all()
         for e in rows:
             raw = json.dumps(e.payload, ensure_ascii=False)
             if any(n in raw for n in needles):

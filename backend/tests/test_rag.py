@@ -48,24 +48,24 @@ def _count_embeddings() -> int:
 def test_index_only_changed_products(catalog) -> None:  # noqa: ANN001
     emb = HashingEmbeddings()
     with session_scope() as s:
-        assert index_products(s, catalog.user_id, emb).embedded == 8
+        assert index_products(s, catalog.business_id, emb).embedded == 8
     with session_scope() as s:
-        r = index_products(s, catalog.user_id, emb)
+        r = index_products(s, catalog.business_id, emb)
         assert (r.embedded, r.unchanged) == (0, 8)
     with session_scope() as s:
         s.scalar(select(Product).where(Product.sku == "EK-1.8-SS")).description = "Now with a glass body."
     with session_scope() as s:
-        r = index_products(s, catalog.user_id, emb)
+        r = index_products(s, catalog.business_id, emb)
         assert (r.embedded, r.unchanged) == (1, 7)
     # A model switch re-embeds everything.
     with session_scope() as s:
-        assert index_products(s, catalog.user_id, HashingEmbeddings(dim=256)).embedded == 8
+        assert index_products(s, catalog.business_id, HashingEmbeddings(dim=256)).embedded == 8
     assert _count_embeddings() == 8
 
 
 def test_retrieval_builds_index_automatically_and_ranks(catalog) -> None:  # noqa: ANN001
     with session_scope() as s:
-        hits = get_product_context(s, catalog.user_id, "air fryer ka price kya hai")
+        hits = get_product_context(s, catalog.business_id, "air fryer ka price kya hai")
     assert {h.product.sku for h in hits[:2]} == {"AF-4L-DIG", "AF-6L-WIN"}
     assert _count_embeddings() == 8
     assert all(0 <= h.score <= 1 for h in hits)
@@ -73,11 +73,11 @@ def test_retrieval_builds_index_automatically_and_ranks(catalog) -> None:  # noq
 
 def test_price_only_change_does_not_keep_reindexing(catalog) -> None:  # noqa: ANN001
     with session_scope() as s:
-        get_product_context(s, catalog.user_id, "kettle")
+        get_product_context(s, catalog.business_id, "kettle")
     with session_scope() as s:
         s.scalar(select(Product).where(Product.sku == "EK-1.8-SS")).price = Decimal("1099")
     with session_scope() as s:
-        get_product_context(s, catalog.user_id, "kettle")
+        get_product_context(s, catalog.business_id, "kettle")
     with session_scope() as s:
         newest_product = s.scalar(select(func.max(Product.last_updated)))
         newest_vector = s.scalar(select(func.max(ProductEmbedding.updated_at)))
@@ -88,7 +88,7 @@ def test_filters(catalog) -> None:  # noqa: ANN001
     with session_scope() as s:
         cheap = get_product_context(
             s,
-            catalog.user_id,
+            catalog.business_id,
             "kitchen appliance",
             top_k=8,
             filters=ProductFilters(max_price=Decimal("2000")),
@@ -97,7 +97,7 @@ def test_filters(catalog) -> None:  # noqa: ANN001
         assert cheap and all(h.product.price <= 2000 for h in cheap)
         in_stock = get_product_context(
             s,
-            catalog.user_id,
+            catalog.business_id,
             "hand blender",
             top_k=8,
             filters=ProductFilters(in_stock_only=True),
@@ -105,19 +105,19 @@ def test_filters(catalog) -> None:  # noqa: ANN001
         )
         assert "HB-400-SET" not in {h.product.sku for h in in_stock}
         cat = get_product_context(
-            s, catalog.user_id, "anything", top_k=8, filters=ProductFilters(category="air"), min_score=0
+            s, catalog.business_id, "anything", top_k=8, filters=ProductFilters(category="air"), min_score=0
         )
         assert {h.product.category for h in cat} == {"Air Fryers"}
 
 
 def test_min_score_drops_irrelevant(catalog) -> None:  # noqa: ANN001
     with session_scope() as s:
-        assert get_product_context(s, catalog.user_id, "air fryer", min_score=0.99) == []
+        assert get_product_context(s, catalog.business_id, "air fryer", min_score=0.99) == []
 
 
 def test_no_products_returns_empty(user) -> None:  # noqa: ANN001
     with session_scope() as s:
-        assert get_product_context(s, user.user_id, "air fryer") == []
+        assert get_product_context(s, user.business_id, "air fryer") == []
 
 
 @pytest.mark.parametrize(

@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.db.base import utcnow
 from app.db.enums import Channel, Direction, LeadStatus, PricingCategory, Sender
-from app.db.models import Lead, LeadActivity, Message, Notification
+from app.db.models import Lead, LeadActivity, Message, Notification, User
 from app.messaging.send_gate import (
     OutboundContent,
     SendResult,
@@ -30,8 +30,21 @@ CLOSED_STATUSES = (LeadStatus.CONVERTED, LeadStatus.LOST)
 
 
 def record(session: Session, lead: Lead, actor: str, kind: str, **detail: Any) -> None:
+    """`actor` is a team member's email or "system". Week 8 passes the Principal instead."""
+    actor_user_id = None
+    if actor != "system":
+        actor_user_id = session.scalar(
+            select(User.user_id).where(User.business_id == lead.business_id, User.email == actor)
+        )
     session.add(
-        LeadActivity(user_id=lead.user_id, lead_id=lead.lead_id, actor=actor, kind=kind, detail=detail)
+        LeadActivity(
+            business_id=lead.business_id,
+            lead_id=lead.lead_id,
+            actor=actor,
+            actor_user_id=actor_user_id,
+            kind=kind,
+            detail=detail,
+        )
     )
 
 
@@ -82,9 +95,9 @@ def release(session: Session, lead: Lead, actor: str) -> None:
 
 
 def mark_alerts_read(
-    session: Session, user_id: str, lead_id: str | None = None, ids: list[str] | None = None
+    session: Session, business_id: str, lead_id: str | None = None, ids: list[str] | None = None
 ) -> int:
-    q = select(Notification).where(Notification.user_id == user_id, Notification.read_at.is_(None))
+    q = select(Notification).where(Notification.business_id == business_id, Notification.read_at.is_(None))
     if lead_id:
         q = q.where(Notification.lead_id == lead_id)
     if ids:
@@ -230,13 +243,13 @@ def latest_messages(session: Session, lead_ids: list[str]) -> dict[str, Message]
     return {m.lead_id: m for m in rows}
 
 
-def unread_alert_counts(session: Session, user_id: str, lead_ids: list[str]) -> dict[str, int]:
+def unread_alert_counts(session: Session, business_id: str, lead_ids: list[str]) -> dict[str, int]:
     if not lead_ids:
         return {}
     rows = session.execute(
         select(Notification.lead_id, func.count())
         .where(
-            Notification.user_id == user_id,
+            Notification.business_id == business_id,
             Notification.lead_id.in_(lead_ids),
             Notification.read_at.is_(None),
         )

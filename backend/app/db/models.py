@@ -1,7 +1,8 @@
-"""Database tables - spec Section 4 (and users from Section 8.3).
+"""Database tables - spec Section 4.
 
-Every business table carries `user_id` (the business/tenant) from day one, so
-multi-tenancy later needs no data migration.
+Every business table carries `business_id` (the tenant). Before Week 7 the
+business and its single login were one `users` row; since Week 7 a business has
+a team of users with roles (D-041). The business keeps the old ID.
 """
 
 from __future__ import annotations
@@ -21,24 +22,45 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, UTCDateTime, new_id, utcnow
-from app.db.enums import DeliveryStatus, EventStatus, LeadStatus, StockStatus
+from app.db.enums import DeliveryStatus, EventStatus, LeadStatus, Role, StockStatus
 
 
-class User(Base):
-    """A business account (tenant). The prototype has exactly one."""
+class Business(Base):
+    """The shop (tenant). One per installation for now (spec Section 8)."""
 
-    __tablename__ = "users"
+    __tablename__ = "businesses"
 
-    user_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
-    email: Mapped[str] = mapped_column(String(255), unique=True)
-    password_hash: Mapped[str] = mapped_column(String(255))
+    business_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     business_name: Mapped[str] = mapped_column(String(255), default="")
     product_category: Mapped[str] = mapped_column(String(255), default="")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class User(Base):
+    """A person who signs in to the dashboard: an admin or a salesperson (Week 7, D-041)."""
+
+    __tablename__ = "users"
+    __table_args__ = (Index(None, "business_id", "role"),)
+
+    user_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.business_id"))
+    email: Mapped[str] = mapped_column(String(255), unique=True)
+    name: Mapped[str] = mapped_column(String(255), default="")
+    password_hash: Mapped[str] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(16), default=Role.SALESPERSON)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Set when an admin created the account or reset its password: change it at the next sign-in.
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Part of every token; raising it signs the person out everywhere (deactivate, password change).
+    token_version: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+    business: Mapped[Business] = relationship(lazy="joined")
 
 
 class Lead(Base):
@@ -46,17 +68,17 @@ class Lead(Base):
 
     __tablename__ = "leads"
     __table_args__ = (
-        Index(None, "user_id", "status"),
-        Index(None, "user_id", "contact_phone"),
-        Index(None, "user_id", "instagram_scoped_id"),
-        Index(None, "user_id", "meta_lead_id"),
-        Index(None, "user_id", "nurture_next_at"),
-        Index(None, "user_id", "messenger_scoped_id"),
-        Index(None, "user_id", "facebook_user_id"),
+        Index(None, "business_id", "status"),
+        Index(None, "business_id", "contact_phone"),
+        Index(None, "business_id", "instagram_scoped_id"),
+        Index(None, "business_id", "meta_lead_id"),
+        Index(None, "business_id", "nurture_next_at"),
+        Index(None, "business_id", "messenger_scoped_id"),
+        Index(None, "business_id", "facebook_user_id"),
     )
 
     lead_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"))
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.business_id"))
 
     # Identity / contact
     name: Mapped[str | None] = mapped_column(String(255))
@@ -121,12 +143,12 @@ class Product(Base):
 
     __tablename__ = "products"
     __table_args__ = (
-        UniqueConstraint("user_id", "sku"),
-        Index(None, "user_id", "category"),
+        UniqueConstraint("business_id", "sku"),
+        Index(None, "business_id", "category"),
     )
 
     product_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"))
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.business_id"))
     sku: Mapped[str] = mapped_column(String(64))  # business's own code; stable import key
     name: Mapped[str] = mapped_column(String(255))
     category: Mapped[str] = mapped_column(String(128))
@@ -156,7 +178,7 @@ class Message(Base):
     )
 
     message_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"))
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.business_id"))
     lead_id: Mapped[str] = mapped_column(ForeignKey("leads.lead_id"))
     channel: Mapped[str] = mapped_column(String(16))
     direction: Mapped[str] = mapped_column(String(16))
@@ -187,12 +209,12 @@ class ProductEmbedding(Base):
     """
 
     __tablename__ = "product_embeddings"
-    __table_args__ = (Index(None, "user_id", "model"),)
+    __table_args__ = (Index(None, "business_id", "model"),)
 
     product_id: Mapped[str] = mapped_column(
         ForeignKey("products.product_id", ondelete="CASCADE"), primary_key=True
     )
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"))
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.business_id"))
     model: Mapped[str] = mapped_column(String(128))
     dim: Mapped[int] = mapped_column(Integer)
     vector: Mapped[list[float]] = mapped_column(JSON)
@@ -207,7 +229,7 @@ class ConsentEvent(Base):
     __table_args__ = (Index(None, "lead_id", "timestamp"),)
 
     event_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"))
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.business_id"))
     lead_id: Mapped[str] = mapped_column(ForeignKey("leads.lead_id"))
     type: Mapped[str] = mapped_column(String(16))
     channel: Mapped[str] = mapped_column(String(16))
@@ -231,7 +253,7 @@ class InboundEvent(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     platform_event_id: Mapped[str] = mapped_column(String(255))
-    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.user_id"))
+    business_id: Mapped[str | None] = mapped_column(ForeignKey("businesses.business_id"))
     endpoint: Mapped[str] = mapped_column(String(64))
     event_type: Mapped[str] = mapped_column(String(48))
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
@@ -250,7 +272,7 @@ class BusinessSetting(Base):
 
     __tablename__ = "business_settings"
 
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"), primary_key=True)
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.business_id"), primary_key=True)
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
@@ -265,12 +287,12 @@ class Notification(Base):
     __tablename__ = "notifications"
     __table_args__ = (
         UniqueConstraint("idempotency_key"),
-        Index(None, "user_id", "created_at"),
+        Index(None, "business_id", "created_at"),
         Index(None, "status", "next_attempt_at"),
     )
 
     notification_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"))
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.business_id"))
     lead_id: Mapped[str | None] = mapped_column(ForeignKey("leads.lead_id"))
     kind: Mapped[str] = mapped_column(String(32))
     title: Mapped[str] = mapped_column(String(255))
@@ -297,9 +319,10 @@ class LeadActivity(Base):
     __table_args__ = (Index(None, "lead_id", "created_at"),)
 
     activity_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"))
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.business_id"))
     lead_id: Mapped[str] = mapped_column(ForeignKey("leads.lead_id"))
-    actor: Mapped[str] = mapped_column(String(255))  # salesperson email, or "system"
+    actor: Mapped[str] = mapped_column(String(255))  # the person's email, or "system"
+    actor_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.user_id"))  # Week 7
     kind: Mapped[str] = mapped_column(String(32))  # status | assign | takeover | release | message
     detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
@@ -319,7 +342,7 @@ class MetaEvent(Base):
     )
 
     event_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"))
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.business_id"))
     lead_id: Mapped[str] = mapped_column(ForeignKey("leads.lead_id"))
     kind: Mapped[str] = mapped_column(String(16))  # crm | messaging
     stage: Mapped[str] = mapped_column(String(32))  # lead | qualified | contacted | bought | lost
@@ -334,3 +357,25 @@ class MetaEvent(Base):
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class AuditEvent(Base):
+    """Who did what to the team, the settings and the security of the account (Week 7, D-042).
+
+    Lead work (status, takeover, messages) stays in lead_activity; this table is
+    for everything else an admin may need to trace. Never updated, never deleted.
+    """
+
+    __tablename__ = "audit_log"
+    __table_args__ = (Index(None, "business_id", "created_at"), Index(None, "business_id", "action"))
+
+    audit_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.business_id"))
+    actor_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.user_id"))
+    actor: Mapped[str] = mapped_column(String(255))  # email, or "system"
+    action: Mapped[str] = mapped_column(String(64))  # e.g. team.user_created (app/domain/audit.py)
+    target_type: Mapped[str | None] = mapped_column(String(32))
+    target_id: Mapped[str | None] = mapped_column(String(64))
+    detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    ip: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

@@ -1,11 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Shell } from "./components/shell";
+import { Spinner } from "./components/ui";
 import { ToastProvider, useToast } from "./components/toasts";
 import { ApiError } from "./lib/api";
-import { AuthProvider, useAuth } from "./lib/auth";
+import { AuthProvider, useAuth, type Permission } from "./lib/auth";
 import { useLiveUpdates } from "./lib/live";
+import { Account, ChoosePassword } from "./pages/Account";
 import { Activity } from "./pages/Activity";
 import { Alerts } from "./pages/Alerts";
 import { Analytics } from "./pages/Analytics";
@@ -14,6 +16,7 @@ import { LeadPane } from "./pages/lead/LeadPane";
 import { Login } from "./pages/Login";
 import { Products } from "./pages/Products";
 import { Settings } from "./pages/Settings";
+import { Team } from "./pages/Team";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -24,8 +27,13 @@ const queryClient = new QueryClient({
   },
 });
 
+/** A page only some roles may open: others are sent to their leads (the server refuses them anyway). */
+function Guard({ permission, children }: { permission: Permission; children: ReactNode }) {
+  return useAuth().can(permission) ? <>{children}</> : <Navigate to="/leads" replace />;
+}
+
 function SignedIn() {
-  const { token } = useAuth();
+  const { token, me } = useAuth();
   const toast = useToast();
   const onNotification = useCallback(
     (n: { title: string; lead_id: string | null; kind: string }) =>
@@ -34,6 +42,8 @@ function SignedIn() {
   );
   const live = useLiveUpdates({ token, onNotification });
   if (!token) return <Navigate to="/login" replace />;
+  if (!me) return <Spinner label="Signing in" />;
+  if (me.must_change_password) return <ChoosePassword />;
   return <Shell live={live} />;
 }
 
@@ -54,7 +64,23 @@ export default function App() {
                 <Route path="/analytics" element={<Analytics />} />
                 <Route path="/products" element={<Products />} />
                 <Route path="/settings" element={<Settings />} />
-                <Route path="/activity" element={<Activity />} />
+                <Route path="/account" element={<Account />} />
+                <Route
+                  path="/team"
+                  element={
+                    <Guard permission="team.manage">
+                      <Team />
+                    </Guard>
+                  }
+                />
+                <Route
+                  path="/activity"
+                  element={
+                    <Guard permission="system.view">
+                      <Activity />
+                    </Guard>
+                  }
+                />
                 <Route path="*" element={<Navigate to="/leads" replace />} />
               </Route>
             </Routes>

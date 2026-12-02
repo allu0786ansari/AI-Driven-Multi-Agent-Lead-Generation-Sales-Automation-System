@@ -18,7 +18,7 @@ from app.catalog.loader import CatalogError, import_catalog, load_catalog_file
 from app.config import get_settings
 from app.db.models import User
 from app.db.session import session_scope
-from app.db.tenancy import resolve_user_id
+from app.db.tenancy import resolve_business_id
 from app.rag.embeddings import EmbeddingError
 from app.rag.index import index_products
 from app.rag.retrieve import get_embedding_client
@@ -45,19 +45,22 @@ def main(argv: list[str] | None = None) -> int:
 
     with session_scope() as s:
         if args.user_email:
-            user_id = s.scalar(select(User.user_id).where(User.email == args.user_email.strip().lower()))
+            business_id = s.scalar(
+                select(User.business_id).where(User.email == args.user_email.strip().lower())
+            )
         else:
-            user_id = resolve_user_id(s)
-        if user_id is None:
+            business_id = resolve_business_id(s)
+        if business_id is None:
             print(
-                "No user found. Create one first:  python -m scripts.create_user --email ...", file=sys.stderr
+                "No business found. Create one first:  python -m scripts.create_user --email ...",
+                file=sys.stderr,
             )
             return 1
-        result = import_catalog(s, user_id, products)
+        result = import_catalog(s, business_id, products)
         print(f"Imported: {result.created} created, {result.updated} updated, {result.unchanged} unchanged.")
         client = get_embedding_client()
         try:
-            indexed = index_products(s, user_id, client)
+            indexed = index_products(s, business_id, client)
         except EmbeddingError as exc:
             print(
                 f"Products saved, but embedding failed ({exc}). Search will retry automatically.",

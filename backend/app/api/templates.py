@@ -13,8 +13,9 @@ from fastapi import APIRouter
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from app.auth.deps import CurrentUser
+from app.auth.deps import CurrentPrincipal, allow
 from app.config import get_settings
+from app.domain.roles import Permission
 from app.integrations.errors import ExternalAPIError
 from app.integrations.graph_http import request
 
@@ -102,8 +103,8 @@ def _from_meta() -> list[TemplateOut]:
     return out
 
 
-@router.get("/templates", response_model=TemplatesResponse)
-async def list_templates(user: CurrentUser) -> TemplatesResponse:  # noqa: ARG001
+@router.get("/templates", response_model=TemplatesResponse, dependencies=[allow(Permission.TEMPLATES_VIEW)])
+async def list_templates(me: CurrentPrincipal) -> TemplatesResponse:  # noqa: ARG001
     s = get_settings()
     if s.meta_api_mode == "live" and s.whatsapp_business_account_id and s.whatsapp_access_token:
         try:

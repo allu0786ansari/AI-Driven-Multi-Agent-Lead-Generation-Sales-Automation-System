@@ -19,15 +19,15 @@ import logging
 from collections import deque
 from datetime import datetime, timedelta
 
-import jwt
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import func, select
 
-from app.auth.security import decode_access_token
 from app.db.base import utcnow
-from app.db.models import Lead, Notification, User
+from app.db.models import Lead, Notification
 from app.db.session import session_scope
+from app.domain.errors import AuthenticationFailed
+from app.services.auth import AuthService
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -39,37 +39,37 @@ UNAUTHORIZED = 4401
 
 
 def _user_for(token: str) -> str | None:
-    try:
-        user_id = decode_access_token(token)
-    except jwt.PyJWTError:
-        return None
+    """The business the token's person works for, or None (bad token, deactivated, temporary password)."""
     with session_scope() as s:
-        user = s.get(User, user_id)
-        return user_id if user is not None and user.is_active else None
+        try:
+            user = AuthService(s).user_from_token(token)
+        except AuthenticationFailed:
+            return None
+        return None if user.must_change_password else user.business_id
 
 
-def _unread(user_id: str) -> int:
+def _unread(business_id: str) -> int:
     with session_scope() as s:
         return (
             s.scalar(
                 select(func.count())
                 .select_from(Notification)
-                .where(Notification.user_id == user_id, Notification.read_at.is_(None))
+                .where(Notification.business_id == business_id, Notification.read_at.is_(None))
             )
             or 0
         )
 
 
-def _changes(user_id: str, since: datetime) -> tuple[list[dict], list[tuple[str, datetime]]]:
+def _changes(business_id: str, since: datetime) -> tuple[list[dict], list[tuple[str, datetime]]]:
     with session_scope() as s:
         notes = s.scalars(
             select(Notification)
-            .where(Notification.user_id == user_id, Notification.created_at > since)
+            .where(Notification.business_id == business_id, Notification.created_at > since)
             .order_by(Notification.created_at)
         ).all()
         leads = s.execute(
             select(Lead.lead_id, Lead.last_activity_at).where(
-                Lead.user_id == user_id, Lead.last_activity_at > since
+                Lead.business_id == business_id, Lead.last_activity_at > since
             )
         ).all()
         payload = [
@@ -88,15 +88,15 @@ def _changes(user_id: str, since: datetime) -> tuple[list[dict], list[tuple[str,
 
 @router.websocket("/ws/notifications")
 async def notifications_ws(ws: WebSocket, token: str = "") -> None:
-    user_id = await run_in_threadpool(_user_for, token)
-    if user_id is None:
+    business_id = await run_in_threadpool(_user_for, token)
+    if business_id is None:
         await ws.close(code=UNAUTHORIZED, reason="Invalid or expired token")
         return
     await ws.accept()
     started = utcnow()
     seen_notes: deque[str] = deque(maxlen=500)
     seen_leads: dict[str, datetime] = {}
-    await ws.send_json({"type": "hello", "unread": await run_in_threadpool(_unread, user_id)})
+    await ws.send_json({"type": "hello", "unread": await run_in_threadpool(_unread, business_id)})
 
     try:
         while True:
@@ -108,7 +108,7 @@ async def notifications_ws(ws: WebSocket, token: str = "") -> None:
             except TimeoutError:
                 pass
             since = max(started, utcnow() - OVERLAP)
-            notes, leads = await run_in_threadpool(_changes, user_id, since)
+            notes, leads = await run_in_threadpool(_changes, business_id, since)
             for n in notes:
                 if n["notification_id"] not in seen_notes:
                     seen_notes.append(n["notification_id"])

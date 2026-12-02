@@ -12,10 +12,11 @@ from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
 from app import __version__
-from app.auth.deps import CurrentUser
+from app.auth.deps import CurrentPrincipal, allow
 from app.config import get_settings
 from app.db.models import InboundEvent, MetaEvent
 from app.db.session import get_db
+from app.domain.roles import Permission
 from app.llm.factory import get_llm_client
 from app.router.dispatcher import registered_types
 
@@ -80,16 +81,16 @@ class EventsResponse(BaseModel):
     events: list[EventOut]
 
 
-@router.get("/events", response_model=EventsResponse)
+@router.get("/events", response_model=EventsResponse, dependencies=[allow(Permission.SYSTEM_VIEW)])
 def list_events(
-    user: CurrentUser,
+    me: CurrentPrincipal,
     db: Annotated[Session, Depends(get_db)],
     limit: Annotated[int, Query(ge=1, le=200)] = 20,
     status: str | None = None,
 ) -> EventsResponse:
     """Recent webhook events for the logged-in business (newest first)."""
-    # Events that arrived before any user existed have no user_id; show them too.
-    scope = or_(InboundEvent.user_id == user.user_id, InboundEvent.user_id.is_(None))
+    # Events that arrived before any user existed have no business_id; show them too.
+    scope = or_(InboundEvent.business_id == me.business_id, InboundEvent.business_id.is_(None))
     q = select(InboundEvent).where(scope)
     if status:
         q = q.where(InboundEvent.status == status)
@@ -122,23 +123,23 @@ class MetaEventsResponse(BaseModel):
     events: list[MetaEventOut]
 
 
-@router.get("/meta-events", response_model=MetaEventsResponse)
+@router.get("/meta-events", response_model=MetaEventsResponse, dependencies=[allow(Permission.SYSTEM_VIEW)])
 def list_meta_events(
-    user: CurrentUser,
+    me: CurrentPrincipal,
     db: Annotated[Session, Depends(get_db)],
     limit: Annotated[int, Query(ge=1, le=200)] = 20,
 ) -> MetaEventsResponse:
     """Lead stages reported back to Meta (Conversions API), newest first (Week 6)."""
     rows = db.scalars(
         select(MetaEvent)
-        .where(MetaEvent.user_id == user.user_id)
+        .where(MetaEvent.business_id == me.business_id)
         .order_by(MetaEvent.created_at.desc())
         .limit(limit)
     ).all()
     counts = dict(
         db.execute(
             select(MetaEvent.status, func.count())
-            .where(MetaEvent.user_id == user.user_id)
+            .where(MetaEvent.business_id == me.business_id)
             .group_by(MetaEvent.status)
         ).all()
     )

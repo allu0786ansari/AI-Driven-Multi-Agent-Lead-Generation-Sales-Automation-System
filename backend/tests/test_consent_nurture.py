@@ -161,7 +161,7 @@ def test_opted_out_customer_is_not_answered_before_writing_again(user) -> None: 
     with session_scope() as s:
         now = utcnow()
         lead = Lead(
-            user_id=user.user_id, contact_phone="+919800000001", opted_out=True, opted_out_at=now,
+            business_id=user.business_id, contact_phone="+919800000001", opted_out=True, opted_out_at=now,
             last_inbound_at=now - timedelta(minutes=1), service_window_expires_at=now + timedelta(hours=23),
         )  # fmt: skip
         s.add(lead)
@@ -220,7 +220,7 @@ def test_yes_without_a_question_is_just_a_message(client: TestClient, catalog) -
 
 def test_no_opt_in_question_when_follow_ups_are_off(client: TestClient, catalog) -> None:  # noqa: ANN001
     with session_scope() as s:
-        save_config(s, catalog.user_id, NurtureConfig(enabled=False))
+        save_config(s, catalog.business_id, NurtureConfig(enabled=False))
     _ctwa(client, FULL_DETAILS)
     assert _lead().opt_in_asked_at is None
 
@@ -228,9 +228,9 @@ def test_no_opt_in_question_when_follow_ups_are_off(client: TestClient, catalog)
 # ------------------------------------------------------------ follow-ups
 
 
-def _opted_in_lead(user_id: str, *, quiet_since: datetime, phone: str = "+919811122233", **kw) -> str:  # noqa: ANN003
+def _opted_in_lead(business_id: str, *, quiet_since: datetime, phone: str = "+919811122233", **kw) -> str:  # noqa: ANN003
     fields = dict(
-        user_id=user_id, name="Priya Raman", contact_phone=phone, whatsapp_opt_in=True,
+        business_id=business_id, name="Priya Raman", contact_phone=phone, whatsapp_opt_in=True,
         opt_in_source=OptInSource.LEAD_FORM, opt_in_at=quiet_since, source=LeadSource.AD_FORM,
         product_interest="Air Fryers", created_at=quiet_since, last_inbound_at=quiet_since,
         status=LeadStatus.WARM,
@@ -256,7 +256,7 @@ BASE = datetime(2026, 10, 19, 6, 30, tzinfo=UTC)
 
 
 def test_first_follow_up_after_two_quiet_days(user) -> None:  # noqa: ANN001
-    lead_id = _opted_in_lead(user.user_id, quiet_since=BASE)
+    lead_id = _opted_in_lead(user.business_id, quiet_since=BASE)
     assert _tick(BASE + timedelta(days=1)) == {"scheduled": 1}
     with session_scope() as s:
         assert s.get(Lead, lead_id).nurture_next_at == BASE + timedelta(days=2)
@@ -279,8 +279,8 @@ def test_first_follow_up_after_two_quiet_days(user) -> None:  # noqa: ANN001
 
 def test_whole_sequence_with_offer_then_done(user) -> None:  # noqa: ANN001
     with session_scope() as s:
-        save_config(s, user.user_id, NurtureConfig(offer_text="free delivery this week"))
-    lead_id = _opted_in_lead(user.user_id, quiet_since=BASE)
+        save_config(s, user.business_id, NurtureConfig(offer_text="free delivery this week"))
+    lead_id = _opted_in_lead(user.business_id, quiet_since=BASE)
     for day in (2, 5, 10):
         assert _tick(BASE + timedelta(days=day, minutes=1)).get("sent") == 1
     names = [m.template_name for m in _follow_ups(lead_id)]
@@ -290,12 +290,12 @@ def test_whole_sequence_with_offer_then_done(user) -> None:  # noqa: ANN001
     with session_scope() as s:
         lead = s.get(Lead, lead_id)
         assert lead.nurture_step == DONE
-        assert "All follow-ups sent" in next_follow_up(s, lead, get_config(s, user.user_id)).reason
+        assert "All follow-ups sent" in next_follow_up(s, lead, get_config(s, user.business_id)).reason
     assert _tick(BASE + timedelta(days=40)) == {}  # done leads are not looked at again
 
 
 def test_customer_reply_restarts_the_sequence(client: TestClient, catalog) -> None:  # noqa: ANN001
-    lead_id = _opted_in_lead(catalog.user_id, quiet_since=utcnow() - timedelta(days=3), phone="+" + PHONE)
+    lead_id = _opted_in_lead(catalog.business_id, quiet_since=utcnow() - timedelta(days=3), phone="+" + PHONE)
     assert run_nurture().get("sent") == 1
     run_once()  # the outbox sends it as a WhatsApp template
     [sent] = get_whatsapp_sender().sent
@@ -309,7 +309,7 @@ def test_customer_reply_restarts_the_sequence(client: TestClient, catalog) -> No
     with session_scope() as s:
         lead = s.get(Lead, lead_id)
         assert lead.nurture_step == 0 and lead.nurture_next_at is None
-        plan = next_follow_up(s, lead, get_config(s, catalog.user_id))
+        plan = next_follow_up(s, lead, get_config(s, catalog.business_id))
         assert plan.template == "nurture_followup_1"  # starts again from the first one
         assert plan.due_at >= lead.last_inbound_at + timedelta(days=2)
 
@@ -326,7 +326,7 @@ def test_customer_reply_restarts_the_sequence(client: TestClient, catalog) -> No
     ],
 )
 def test_who_gets_no_follow_up(user, change: dict, reason: str) -> None:  # noqa: ANN001
-    lead_id = _opted_in_lead(user.user_id, quiet_since=BASE)
+    lead_id = _opted_in_lead(user.business_id, quiet_since=BASE)
     with session_scope() as s:
         lead = s.get(Lead, lead_id)
         for k, v in change.items():
@@ -334,20 +334,20 @@ def test_who_gets_no_follow_up(user, change: dict, reason: str) -> None:  # noqa
     assert _tick(BASE + timedelta(days=3)).get("sent") is None
     with session_scope() as s:
         lead = s.get(Lead, lead_id)
-        assert reason in next_follow_up(s, lead, get_config(s, user.user_id)).reason
+        assert reason in next_follow_up(s, lead, get_config(s, user.business_id)).reason
 
 
 def test_follow_ups_switched_off(user) -> None:  # noqa: ANN001
     with session_scope() as s:
-        save_config(s, user.user_id, NurtureConfig(enabled=False))
-    _opted_in_lead(user.user_id, quiet_since=BASE)
+        save_config(s, user.business_id, NurtureConfig(enabled=False))
+    _opted_in_lead(user.business_id, quiet_since=BASE)
     assert _tick(BASE + timedelta(days=3)) == {"done": 1}
 
 
 def test_limit_per_lead(user) -> None:  # noqa: ANN001
     with session_scope() as s:
-        save_config(s, user.user_id, NurtureConfig(max_per_lead=1))
-    lead_id = _opted_in_lead(user.user_id, quiet_since=BASE)
+        save_config(s, user.business_id, NurtureConfig(max_per_lead=1))
+    lead_id = _opted_in_lead(user.business_id, quiet_since=BASE)
     _tick(BASE + timedelta(days=2, minutes=1))
     with session_scope() as s:  # the customer wrote and went quiet again: the limit still applies
         s.get(Lead, lead_id).last_inbound_at = BASE + timedelta(days=3)
@@ -358,14 +358,16 @@ def test_limit_per_lead(user) -> None:  # noqa: ANN001
 
 def test_no_new_sequence_for_long_quiet_customers(user) -> None:  # noqa: ANN001
     """Found when upgrading the Week 4 database: old leads would get a sudden "checking in"."""
-    lead_id = _opted_in_lead(user.user_id, quiet_since=BASE)
+    lead_id = _opted_in_lead(user.business_id, quiet_since=BASE)
     assert _tick(BASE + timedelta(days=31)) == {"done": 1}
     assert _follow_ups(lead_id) == []
     with session_scope() as s:
-        plan = next_follow_up(s, s.get(Lead, lead_id), get_config(s, user.user_id), BASE + timedelta(days=31))
+        plan = next_follow_up(
+            s, s.get(Lead, lead_id), get_config(s, user.business_id), BASE + timedelta(days=31)
+        )
         assert "Quiet for more than 30 days" in plan.reason
     # a sequence that already started finishes normally
-    other = _opted_in_lead(user.user_id, quiet_since=BASE, phone="+919811100099")
+    other = _opted_in_lead(user.business_id, quiet_since=BASE, phone="+919811100099")
     _tick(BASE + timedelta(days=2, minutes=1))
     assert _tick(BASE + timedelta(days=31)).get("sent") == 1
     assert len(_follow_ups(other)) == 2
@@ -382,7 +384,7 @@ def test_sending_hours() -> None:
 
 def test_due_at_night_waits_for_the_morning(user) -> None:  # noqa: ANN001
     night = datetime(2026, 10, 19, 17, 0, tzinfo=UTC)  # 22:30 IST
-    lead_id = _opted_in_lead(user.user_id, quiet_since=night)
+    lead_id = _opted_in_lead(user.business_id, quiet_since=night)
     assert _tick(night + timedelta(days=2, minutes=5)) == {"scheduled": 1}
     with session_scope() as s:
         due = s.get(Lead, lead_id).nurture_next_at
@@ -390,7 +392,7 @@ def test_due_at_night_waits_for_the_morning(user) -> None:  # noqa: ANN001
 
 
 def test_follow_up_never_sent_twice_by_parallel_runs(user) -> None:  # noqa: ANN001
-    lead_id = _opted_in_lead(user.user_id, quiet_since=BASE)
+    lead_id = _opted_in_lead(user.business_id, quiet_since=BASE)
     _tick(BASE + timedelta(days=2, minutes=1))
     with session_scope() as s:  # a second process that had read the old state
         s.get(Lead, lead_id).nurture_step = 0
@@ -399,7 +401,7 @@ def test_follow_up_never_sent_twice_by_parallel_runs(user) -> None:  # noqa: ANN
 
 
 def test_takeover_blocks_follow_up_at_the_gate(user) -> None:  # noqa: ANN001
-    lead_id = _opted_in_lead(user.user_id, quiet_since=BASE, is_human_takeover=True)
+    lead_id = _opted_in_lead(user.business_id, quiet_since=BASE, is_human_takeover=True)
     with session_scope() as s:
         result = queue_message(
             s, s.get(Lead, lead_id), OutboundContent(template_name="nurture_followup_1"),
@@ -423,7 +425,7 @@ def test_config_rules() -> None:
 
 
 def test_settings_api_and_upcoming(client: TestClient, user, auth_headers) -> None:  # noqa: ANN001
-    lead_id = _opted_in_lead(user.user_id, quiet_since=utcnow() - timedelta(days=1))
+    lead_id = _opted_in_lead(user.business_id, quiet_since=utcnow() - timedelta(days=1))
     cfg = client.get("/api/settings/nurture", headers=auth_headers).json()
     assert cfg["enabled"] and len(cfg["steps"]) == 3
     cfg["offer_text"] = "10% off this week"
@@ -443,7 +445,7 @@ def test_settings_api_and_upcoming(client: TestClient, user, auth_headers) -> No
 
 
 def test_lead_page_says_why_there_is_no_follow_up(client: TestClient, user, auth_headers) -> None:  # noqa: ANN001
-    lead_id = _opted_in_lead(user.user_id, quiet_since=BASE, whatsapp_opt_in=False)
+    lead_id = _opted_in_lead(user.business_id, quiet_since=BASE, whatsapp_opt_in=False)
     detail = client.get(f"/api/leads/{lead_id}", headers=auth_headers).json()
     assert detail["follow_up"]["due_at"] is None
     assert "assistant asks once in the chat" in detail["follow_up"]["reason"]

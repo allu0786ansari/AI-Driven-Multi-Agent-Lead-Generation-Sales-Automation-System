@@ -95,14 +95,14 @@ def load_catalog_file(path: str | Path) -> list[ProductIn]:
     return products
 
 
-def import_catalog(session: Session, user_id: str, products: list[ProductIn]) -> ImportResult:
+def import_catalog(session: Session, business_id: str, products: list[ProductIn]) -> ImportResult:
     result = ImportResult()
-    existing = {p.sku: p for p in session.scalars(select(Product).where(Product.user_id == user_id))}
+    existing = {p.sku: p for p in session.scalars(select(Product).where(Product.business_id == business_id))}
     for item in products:
         values = item.model_dump()
         row = existing.get(item.sku)
         if row is None:
-            session.add(Product(user_id=user_id, **values))
+            session.add(Product(business_id=business_id, **values))
             result.created += 1
             continue
         changed = False

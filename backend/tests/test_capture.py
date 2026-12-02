@@ -45,7 +45,7 @@ def test_normalize_phone(raw, expected) -> None:  # noqa: ANN001
 def test_whatsapp_new_lead_and_windows(user) -> None:  # noqa: ANN001
     raw = p.whatsapp_text("919876543210", "hello", name="Priya", msg_id="wamid.X1")
     with session_scope() as s:
-        r = capture_whatsapp_message(s, user.user_id, _wa_payload(raw))
+        r = capture_whatsapp_message(s, user.business_id, _wa_payload(raw))
         assert r.created
         lead = r.lead
         assert (lead.contact_phone, lead.name, lead.source) == ("+919876543210", "Priya", "dm")
@@ -59,14 +59,14 @@ def test_whatsapp_new_lead_and_windows(user) -> None:  # noqa: ANN001
 def test_whatsapp_ctwa_attribution_and_reuse(user) -> None:  # noqa: ANN001
     raw = p.whatsapp_ctwa("919876543210", ad_id="AD77", ctwa_clid="CLID77", headline="Air fryer sale")
     with session_scope() as s:
-        first = capture_whatsapp_message(s, user.user_id, _wa_payload(raw))
+        first = capture_whatsapp_message(s, user.business_id, _wa_payload(raw))
         lead_id = first.lead.lead_id
         assert (first.lead.source, first.lead.ad_id, first.lead.ctwa_clid) == ("ctwa_ad", "AD77", "CLID77")
         assert first.lead.ctwa_message_at is not None
         assert first.lead.source_detail == "CTWA ad: Air fryer sale"
     with session_scope() as s:
         second = capture_whatsapp_message(
-            s, user.user_id, _wa_payload(p.whatsapp_text("919876543210", "again"))
+            s, user.business_id, _wa_payload(p.whatsapp_text("919876543210", "again"))
         )
         assert not second.created
         assert second.lead.lead_id == lead_id
@@ -93,7 +93,7 @@ def test_extract_text_variants() -> None:
 def test_lead_form_with_opt_in_records_consent(user) -> None:  # noqa: ANN001
     data = FakeMetaGraphClient().fetch_lead("12345678")
     with session_scope() as s:
-        r = capture_lead_form(s, user.user_id, data)
+        r = capture_lead_form(s, user.business_id, data)
         lead = r.lead
         assert lead.name == "Form Lead 5678"
         assert lead.contact_phone == "+919812345678"
@@ -110,7 +110,7 @@ def test_lead_form_with_opt_in_records_consent(user) -> None:  # noqa: ANN001
 def test_lead_form_without_opt_in(user) -> None:  # noqa: ANN001
     data = FakeMetaGraphClient().fetch_lead("000111")
     with session_scope() as s:
-        lead = capture_lead_form(s, user.user_id, data).lead
+        lead = capture_lead_form(s, user.business_id, data).lead
         assert not lead.whatsapp_opt_in
     with session_scope() as s:
         assert s.scalar(select(func.count()).select_from(ConsentEvent)) == 0
@@ -126,15 +126,15 @@ def test_lead_form_disclaimer_checkbox(user) -> None:  # noqa: ANN001
         "custom_disclaimer_responses": [{"checkbox_key": "whatsapp_opt_in", "is_checked": "1"}],
     }
     with session_scope() as s:
-        assert capture_lead_form(s, user.user_id, data).lead.whatsapp_opt_in
+        assert capture_lead_form(s, user.business_id, data).lead.whatsapp_opt_in
 
 
 def test_lead_form_matches_existing_whatsapp_lead(user) -> None:  # noqa: ANN001
     with session_scope() as s:
-        wa = capture_whatsapp_message(s, user.user_id, _wa_payload(p.whatsapp_text("919812345678", "hi")))
+        wa = capture_whatsapp_message(s, user.business_id, _wa_payload(p.whatsapp_text("919812345678", "hi")))
         wa_id = wa.lead.lead_id
     with session_scope() as s:
-        lead = capture_lead_form(s, user.user_id, FakeMetaGraphClient().fetch_lead("12345678")).lead
+        lead = capture_lead_form(s, user.business_id, FakeMetaGraphClient().fetch_lead("12345678")).lead
         assert lead.lead_id == wa_id
         assert lead.source == "dm"  # first touch kept
         assert lead.meta_lead_id == "12345678"

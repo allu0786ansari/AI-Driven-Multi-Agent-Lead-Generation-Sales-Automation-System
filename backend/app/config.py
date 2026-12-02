@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -160,9 +160,11 @@ class Settings(BaseSettings):
     google_sheet_id: str = ""
     google_sheet_tab: str = "Leads"
 
-    # Tenancy: the prototype serves one business. Leave empty to use the first
-    # user in the database; set it to pin events to a specific user_id.
-    default_user_id: str = ""
+    # Tenancy: one business per installation. Leave empty to use the only business
+    # in the database. DEFAULT_USER_ID is the Week 1-6 name; the ID is unchanged (D-041).
+    default_business_id: str = Field(
+        default="", validation_alias=AliasChoices("DEFAULT_BUSINESS_ID", "DEFAULT_USER_ID")
+    )
 
     extra_cors_origins: list[str] = Field(default_factory=list)
 

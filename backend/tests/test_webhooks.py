@@ -100,7 +100,7 @@ def test_whatsapp_message_stored_pending(client: TestClient, user) -> None:  # n
     assert ev.platform_event_id == "whatsapp.message:wamid.ONE"
     assert ev.event_type == EventType.WHATSAPP_MESSAGE
     assert ev.status == EventStatus.PENDING
-    assert ev.user_id == user.user_id
+    assert ev.business_id == user.business_id
     assert ev.endpoint == "whatsapp"
     assert ev.payload["message"]["text"]["body"] == "hello"
     assert ev.payload["contact"]["profile"]["name"] == "Test Customer"
@@ -130,7 +130,7 @@ def test_duplicates_within_one_body(client: TestClient) -> None:
 def test_event_without_user_has_null_user_id(client: TestClient) -> None:
     signed_post(client, "/webhooks/whatsapp", p.whatsapp_text())
     [ev] = _events()
-    assert ev.user_id is None
+    assert ev.business_id is None
 
 
 def test_status_steps_are_separate_events(client: TestClient) -> None:

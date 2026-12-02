@@ -153,7 +153,7 @@ def test_every_business_table_has_user_id(db_url: str) -> None:
     engine = create_engine(db_url)
     insp = inspect(engine)
     for table in ("leads", "products", "messages", "consent_events", "inbound_events"):
-        assert "user_id" in {c["name"] for c in insp.get_columns(table)}, table
+        assert "business_id" in {c["name"] for c in insp.get_columns(table)}, table
     engine.dispose()
 
 
@@ -183,7 +183,7 @@ def test_load_catalog_script_without_user(capsys: pytest.CaptureFixture[str]) ->
     from scripts.load_catalog import main
 
     assert main([]) == 1
-    assert "No user found" in capsys.readouterr().err
+    assert "No business found" in capsys.readouterr().err
 
 
 def test_simulator_lists_scenarios(capsys: pytest.CaptureFixture[str]) -> None:

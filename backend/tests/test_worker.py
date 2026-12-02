@@ -72,7 +72,7 @@ def test_handler_success_and_writes_committed(client: TestClient, user) -> None:
     @register(EventType.WHATSAPP_MESSAGE)
     def _h(session, event):  # noqa: ANN001, ANN202
         msg = event.payload["message"]
-        session.add(Lead(user_id=event.user_id, contact_phone=msg["from"], source="dm"))
+        session.add(Lead(business_id=event.business_id, contact_phone=msg["from"], source="dm"))
         return HandlerResult()
 
     signed_post(client, "/webhooks/whatsapp", p.whatsapp_text(from_phone="911111111111"))
@@ -80,7 +80,7 @@ def test_handler_success_and_writes_committed(client: TestClient, user) -> None:
     with session_scope() as s:
         lead = s.scalar(select(Lead))
         assert lead.contact_phone == "911111111111"
-        assert lead.user_id == user.user_id
+        assert lead.business_id == user.business_id
     assert _all()[0].error is None
 
 
@@ -91,7 +91,7 @@ def test_failing_handler_retries_with_backoff_then_fails(client: TestClient, use
     @register(EventType.WHATSAPP_MESSAGE)
     def _h(session, event):  # noqa: ANN001, ANN202
         # Writes made before the failure must be rolled back.
-        session.add(Lead(user_id=event.user_id, contact_phone="should-not-persist"))
+        session.add(Lead(business_id=event.business_id, contact_phone="should-not-persist"))
         session.flush()
         attempts.append(event.attempts)
         raise RuntimeError("boom")

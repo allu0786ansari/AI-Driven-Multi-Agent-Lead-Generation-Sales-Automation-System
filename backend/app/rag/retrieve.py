@@ -93,23 +93,23 @@ def _passes(p: ProductRecord, f: ProductFilters | None) -> bool:
     return not (f.in_stock_only and p.stock_status == StockStatus.OUT_OF_STOCK)
 
 
-def ensure_index(session: Session, user_id: str, client: EmbeddingClient) -> None:
+def ensure_index(session: Session, business_id: str, client: EmbeddingClient) -> None:
     """Embed products that are new, changed, or embedded with another model.
 
     Cheap check first (counts and latest timestamps); only if something looks
     out of date does index_products compare text hashes product by product.
     """
     total, latest_product = session.execute(
-        select(func.count(), func.max(Product.last_updated)).where(Product.user_id == user_id)
+        select(func.count(), func.max(Product.last_updated)).where(Product.business_id == business_id)
     ).one()
     current, latest_embedding = session.execute(
         select(func.count(), func.max(ProductEmbedding.updated_at)).where(
-            ProductEmbedding.user_id == user_id, ProductEmbedding.model == client.model_id
+            ProductEmbedding.business_id == business_id, ProductEmbedding.model == client.model_id
         )
     ).one()
     stale = latest_product is not None and (latest_embedding is None or latest_product > latest_embedding)
     if current != total or stale:
-        index_products(session, user_id, client)
+        index_products(session, business_id, client)
 
 
 def rank_products(
@@ -136,7 +136,7 @@ def rank_products(
 
 def get_product_context(
     session: Session,
-    user_id: str,
+    business_id: str,
     query: str,
     top_k: int | None = None,
     filters: ProductFilters | None = None,
@@ -149,11 +149,11 @@ def get_product_context(
     top_k = top_k or settings.rag_top_k
     min_score = settings.rag_min_score if min_score is None else min_score
 
-    ensure_index(session, user_id, client)
+    ensure_index(session, business_id, client)
     rows = session.execute(
         select(Product, ProductEmbedding.vector)
         .join(ProductEmbedding, ProductEmbedding.product_id == Product.product_id)
-        .where(Product.user_id == user_id, ProductEmbedding.model == client.model_id)
+        .where(Product.business_id == business_id, ProductEmbedding.model == client.model_id)
     ).all()
     candidates = [(ProductRecord.from_row(p), vector) for p, vector in rows]
     scored = rank_products(candidates, query, client, filters)

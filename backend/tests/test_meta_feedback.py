@@ -134,13 +134,13 @@ def _live(feedback_on, monkeypatch: pytest.MonkeyPatch, handler) -> list[httpx.R
     return seen
 
 
-def _queue_one(user_id: str, kind: str = "crm") -> str:
+def _queue_one(business_id: str, kind: str = "crm") -> str:
     from app.meta_feedback import queue_stage
 
     with session_scope() as s:
         messaging = kind == "messaging"
         lead = Lead(
-            user_id=user_id,
+            business_id=business_id,
             meta_lead_id=None if messaging else LEADGEN_ID,
             ctwa_clid="CLID9" if messaging else None,
         )
@@ -155,7 +155,7 @@ def test_live_sends_to_the_dataset(user, feedback_on, monkeypatch: pytest.Monkey
     from app.meta_feedback import deliver_meta_events
 
     seen = _live(feedback_on, monkeypatch, lambda r: httpx.Response(200, json={"events_received": 1}))
-    event_id = _queue_one(user.user_id, "messaging")
+    event_id = _queue_one(user.business_id, "messaging")
     assert deliver_meta_events() == {"sent": 1}
     req = seen[0]
     assert req.url.path == "/v25.0/555000111222/events" and req.url.params["access_token"] == "capi-token"
@@ -172,7 +172,7 @@ def test_live_retries_then_gives_up(user, feedback_on, monkeypatch: pytest.Monke
         httpx.Response(400, json={"error": {"message": "Invalid lead_id", "code": 100}})
     ]
     _live(feedback_on, monkeypatch, lambda r: answers.pop(0))
-    event_id = _queue_one(user.user_id)
+    event_id = _queue_one(user.business_id)
     assert deliver_meta_events() == {"queued": 1}  # temporary error: tried again later
     with session_scope() as s:
         ev = s.get(MetaEvent, event_id)
@@ -186,7 +186,7 @@ def test_live_without_dataset_fails_clearly(user, feedback_on, monkeypatch: pyte
     from app.meta_feedback import deliver_meta_events
 
     feedback_on(META_API_MODE="live", META_DATASET_ID="")
-    event_id = _queue_one(user.user_id)
+    event_id = _queue_one(user.business_id)
     assert deliver_meta_events() == {"failed": 1}
     with session_scope() as s:
         assert s.get(MetaEvent, event_id).error == "META_DATASET_ID is not set"
@@ -197,7 +197,7 @@ def test_erasing_the_lead_cancels_its_events(client: TestClient, catalog, auth_h
     from app.meta_feedback import queue_stage
 
     with session_scope() as s:
-        lead = Lead(user_id=catalog.user_id, meta_lead_id=LEADGEN_ID, name="Ravi")
+        lead = Lead(business_id=catalog.business_id, meta_lead_id=LEADGEN_ID, name="Ravi")
         s.add(lead)
         s.flush()
         queue_stage(s, lead, "lead")
@@ -211,7 +211,7 @@ def test_lead_ids_that_are_not_meta_ids_are_ignored(user, feedback_on) -> None: 
     from app.meta_feedback import queue_stage
 
     with session_scope() as s:
-        lead = Lead(user_id=user.user_id, meta_lead_id="777000123")  # too short to be Meta's
+        lead = Lead(business_id=user.business_id, meta_lead_id="777000123")  # too short to be Meta's
         s.add(lead)
         s.flush()
         assert queue_stage(s, lead, "lead") == []
@@ -222,7 +222,7 @@ def test_whatsapp_events_need_the_business_account_id(user, feedback_on) -> None
 
     feedback_on(WHATSAPP_BUSINESS_ACCOUNT_ID="")
     with session_scope() as s:
-        lead = Lead(user_id=user.user_id, ctwa_clid="CLID7")
+        lead = Lead(business_id=user.business_id, ctwa_clid="CLID7")
         s.add(lead)
         s.flush()
         assert queue_stage(s, lead, "qualified") == []

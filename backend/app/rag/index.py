@@ -32,12 +32,12 @@ def _hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def index_products(session: Session, user_id: str, client: EmbeddingClient) -> IndexResult:
+def index_products(session: Session, business_id: str, client: EmbeddingClient) -> IndexResult:
     result = IndexResult()
-    products = session.scalars(select(Product).where(Product.user_id == user_id)).all()
+    products = session.scalars(select(Product).where(Product.business_id == business_id)).all()
     existing = {
         e.product_id: e
-        for e in session.scalars(select(ProductEmbedding).where(ProductEmbedding.user_id == user_id))
+        for e in session.scalars(select(ProductEmbedding).where(ProductEmbedding.business_id == business_id))
     }
 
     todo: list[tuple[Product, str, str]] = []
@@ -62,7 +62,7 @@ def index_products(session: Session, user_id: str, client: EmbeddingClient) -> I
                 session.add(
                     ProductEmbedding(
                         product_id=p.product_id,
-                        user_id=user_id,
+                        business_id=business_id,
                         model=client.model_id,
                         dim=len(vec),
                         vector=vec,

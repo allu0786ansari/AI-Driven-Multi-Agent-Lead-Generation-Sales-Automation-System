@@ -869,3 +869,138 @@ would be a guess.
 
 **Docs updated:** Spec Rev 8 Section 5; proposal Rev 7 notes;
 docs/limitations_and_next_phase.md.
+
+---
+
+# Phase 2 - team, admin, layered design (Weeks 7-10)
+
+Agreed on 2026-12-02:
+- **Who:** one business with a team (not several businesses per installation).
+- **Roles:** Admin and Salesperson.
+- **Code:** a class-based layered design, introduced as each week's features touch the code.
+- **Features:** admin panel, lead assignment with a team inbox, audit log with team analytics.
+- **Database:** Postgres stays out for now.
+
+Plan: Week 7 team accounts and roles; Week 8 lead assignment and team inbox; Week 9 admin
+panel; Week 10 audit log page and team analytics.
+
+---
+
+## D-041 - 2026-12-02 - Week 7 - Team accounts: the business is separated from the people
+
+**Decision:** Until Week 6, the `users` table was both the business (the tenant) and its one
+login, and every table had `user_id`. Migration 0007 splits it:
+- **`businesses`** holds the shop. It keeps the old ID, so `DEFAULT_USER_ID` and any IDs in logs
+  still match. `DEFAULT_BUSINESS_ID` is the new name; the old one is still read.
+- **`users`** holds the people: email (unique in the installation), name, `role` (`admin` |
+  `salesperson`), `is_active`, `must_change_password`, `token_version`, `last_login_at`.
+- **Every table**: `user_id` becomes `business_id`.
+- **The existing login** becomes the first admin, with the same ID, email and password.
+  Tokens issued before the upgrade keep working.
+- **Lead activity**: gains `actor_user_id`, so it records who did it, not just an email. Old
+  rows recorded by the owner's email are linked to the admin.
+
+Rules (all in `TeamService`):
+- **Adding someone:** an admin adds a person and gets a **temporary password** (like
+  `k7mq-x2fa-9hte`, shown once) to hand over. The person must choose their own password at the
+  first sign-in: the server refuses every other request until then. A reset works the same way.
+- **Signing out at once:** each token carries the user's `token_version`. Deactivating someone,
+  resetting their password, or them changing their own password raises it, so old tokens stop
+  working on the next request. Before, a token stayed valid for 12 hours.
+- **Admins and yourself:** at least one active admin always remains. Nobody can change their own
+  role, deactivate themselves or reset their own password from the Team page.
+- **Scripts:** `scripts.create_user` creates the business and its admin the first time. After
+  that it adds a person (`--role`), which is also the way back in if every admin is locked out.
+
+**Why temporary passwords and not email invitations:** email sending is optional in this
+installation (alerts can be Telegram-only). A shop owner usually adds staff in person or by
+phone. Invitations can be added later on top of the same `must_change_password` flag.
+
+**Why not several businesses:** you chose one business with a team. `business_id` is still on
+every table and `BusinessScopedRepository` filters by it, so a later move to several
+businesses does not need a data migration.
+
+**Docs updated:** Spec Rev 9 Sections 3.2, 4, 4.12, 8.3; proposal Rev 8; .env.example; README.
+
+---
+
+## D-042 - 2026-12-02 - Week 7 - An audit log, separate from lead activity
+
+**Decision:** New table `audit_log`. Each entry has: business, actor (user ID and email, or
+"system"), action, target, details (JSON) and IP address. It records:
+- sign-ins, including failed ones with the reason ("wrong password" / "deactivated"), never the
+  password;
+- password changes and resets;
+- people added, changed, deactivated or reactivated;
+- settings saved;
+- products added, changed or deleted, with the fields that changed;
+- customer data erased;
+- follow-up runs.
+
+Rules:
+- **Append-only:** the repository has no update or delete.
+- **Admins only:** `GET /api/audit` (filters: action prefix, person, paging with `before`). The
+  page for it comes in Week 10.
+- **Separate from lead work:** status changes, takeovers and messages stay in `lead_activity`,
+  shown on the lead page. The audit log answers "who changed the team, the settings or the
+  catalog".
+- **Failed sign-ins** are kept even though the request fails.
+
+**Why:** with several people signing in, an admin needs to see who changed what. Week 9 needs
+the failed sign-ins for the login lockout.
+
+**Docs updated:** Spec Rev 9 Sections 3.2, 4.12, 11.
+
+---
+
+## D-043 - 2026-12-02 - Week 7 - Layered, class-based backend, introduced as we build
+
+**Decision:** New packages, one job each. docs/architecture.md describes them in full.
+- **`app/domain`:** roles and permissions, the `Principal` (who is acting) and the errors. No
+  database, no HTTP.
+- **`app/repositories`:** a generic `Repository[T]` and `BusinessScopedRepository[T]`, which
+  applies the business filter to every query.
+- **`app/services`:** `AuthService`, `TeamService`, `BusinessService`, `AuditService`. Each one
+  checks permissions, writes the audit and raises domain errors.
+
+Routes are thin and every `/api` route declares a `Permission`. A behavioural test gives a role
+no permissions and calls every API operation, expecting 403 everywhere.
+
+Week 7 moved accounts, sign-in, the team, the audit log and permissions. Leads move in Week 8,
+the messaging channels and settings in Week 9, analytics in Week 10. Older modules keep
+working until a week's feature touches them; the full suite passes after every step.
+
+**Why:**
+- **Gradual:** a full rewrite first would mean a week with no new features, and a large change
+  that is hard to check. Moving code when it is touched keeps every week shippable.
+- **Testable:** the rules become testable on their own, for example the last-admin rule without
+  HTTP.
+- **Safe:** forgetting a business filter or a permission becomes hard to do by accident.
+
+**Docs updated:** docs/architecture.md; Spec Rev 9 Section 2.
+
+---
+
+## D-044 - 2026-12-02 - Week 7 - Fixes found while building
+
+Each has a test.
+
+1. **Database upgrades could fail on real data.** Changing a table in SQLite means copying it
+   and dropping the old one. With rows in other tables pointing at it, SQLite refused the drop.
+   The migration tests used an empty database, so they never saw it; the Week 6 → 7 upgrade
+   would have stopped on your PC. Migrations now switch foreign-key checks off while they run,
+   then check every reference with `PRAGMA foreign_key_check` and stop with a clear error if
+   anything is broken.
+   - Tested on a database made by the real Week 6 code with the demo loaded: all 8 leads,
+     products, analytics and the old sign-in survived.
+   - A first attempt opened a transaction that Alembic then never committed, so part of an
+     upgrade was silently rolled back. That was caught by the same tests.
+2. **Phones had no way to sign out or reach some pages.** The bottom bar showed 5 of 6 pages
+   and no account link. It now shows four pages and **You**, which links to the rest, the
+   password change and Sign out.
+3. **A test that could not fail.** The first "every route declares a permission" test read the
+   app's route list. This FastAPI version (0.165) mounts routers lazily, so the list held no
+   API routes and the test passed while checking nothing. A mutation check (removing a guard)
+   showed it. The test is now behavioural (D-043) and does fail when a guard is removed.
+
+**Docs updated:** RUNLOG Week 7.

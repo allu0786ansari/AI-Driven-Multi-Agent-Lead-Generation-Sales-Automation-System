@@ -92,7 +92,7 @@ def catalog(user):  # noqa: ANN001, ANN201
     from app.catalog.loader import import_catalog, load_catalog_file
 
     with session_scope() as s:
-        import_catalog(s, user.user_id, load_catalog_file(get_settings().catalog_path))
+        import_catalog(s, user.business_id, load_catalog_file(get_settings().catalog_path))
     return user
 
 
@@ -112,20 +112,58 @@ def client() -> Iterator[TestClient]:
         yield c
 
 
-@pytest.fixture
-def user():  # noqa: ANN201
-    from app.auth.service import create_user
+def register_business(email: str, password: str = TEST_PASSWORD, business_name: str = "", category: str = ""):  # noqa: ANN201
+    """A business with its first admin; returns the admin (who has .business_id)."""
+    from app.services.team import BusinessService
 
     with session_scope() as s:
-        u = create_user(s, "Owner@Example.com", TEST_PASSWORD, "Test Store", "Kitchen appliances")
-    return u
+        return BusinessService(s).register(
+            admin_email=email, admin_password=password, business_name=business_name, product_category=category
+        )
+
+
+def add_member(business_id: str, email: str, role: str = "salesperson", password: str = TEST_PASSWORD):  # noqa: ANN201
+    """Another person in the business, with a normal (not temporary) password."""
+    from app.auth.security import hash_password
+    from app.db.models import User
+    from app.repositories.users import UserRepository
+
+    with session_scope() as s:
+        return UserRepository(s, business_id).add(
+            User(
+                email=email,
+                name=email.split("@")[0].title(),
+                role=role,
+                password_hash=hash_password(password),
+            )
+        )
+
+
+def login(client: TestClient, email: str, password: str = TEST_PASSWORD) -> dict[str, str]:
+    resp = client.post("/api/auth/login", data={"username": email, "password": password})
+    assert resp.status_code == 200, resp.text
+    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+
+@pytest.fixture
+def user():  # noqa: ANN201
+    """The admin of the test business (the account every test before Week 7 used)."""
+    return register_business("Owner@Example.com", TEST_PASSWORD, "Test Store", "Kitchen appliances")
+
+
+@pytest.fixture
+def salesperson(user):  # noqa: ANN001, ANN201
+    return add_member(user.business_id, "ravi@example.com")
+
+
+@pytest.fixture
+def sales_headers(client: TestClient, salesperson) -> dict[str, str]:  # noqa: ANN001
+    return login(client, salesperson.email)
 
 
 @pytest.fixture
 def auth_headers(client: TestClient, user) -> dict[str, str]:  # noqa: ANN001
-    resp = client.post("/api/auth/login", data={"username": user.email, "password": TEST_PASSWORD})
-    assert resp.status_code == 200, resp.text
-    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+    return login(client, user.email)
 
 
 def signed_post(

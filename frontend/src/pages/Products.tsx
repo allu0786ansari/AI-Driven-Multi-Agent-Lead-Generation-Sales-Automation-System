@@ -4,6 +4,7 @@ import { useDeferredValue, useState, type FormEvent } from "react";
 import { useToast } from "../components/toasts";
 import { Button, Empty, ErrorNote, Field, Input, PageHeader, Select, Spinner, Textarea } from "../components/ui";
 import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { formatINR } from "../lib/format";
 import type { Product } from "../lib/types";
 
@@ -52,6 +53,7 @@ export function Products() {
   const [search, setSearch] = useState("");
   const q = useDeferredValue(search.trim());
   const [editing, setEditing] = useState<Product | "new" | null>(null);
+  const canManage = useAuth().can("catalog.manage"); // salespeople see the list only
 
   const products = useQuery({
     queryKey: ["products", q],
@@ -71,9 +73,11 @@ export function Products() {
     <div className="flex h-full">
       <div className="min-w-0 flex-1 overflow-y-auto bg-sheet">
         <PageHeader title="Products">
-          <Button tone="primary" onClick={() => setEditing("new")} icon={<Plus className="size-4" aria-hidden />}>
-            Add product
-          </Button>
+          {canManage && (
+            <Button tone="primary" onClick={() => setEditing("new")} icon={<Plus className="size-4" aria-hidden />}>
+              Add product
+            </Button>
+          )}
         </PageHeader>
         <div className="flex flex-col gap-4 px-5 py-4 md:px-8">
           <p className="max-w-prose text-sm text-ink-2">
@@ -109,11 +113,11 @@ export function Products() {
                 {products.data.map((p) => (
                   <tr
                     key={p.product_id}
-                    className={`cursor-pointer border-b border-rule hover:bg-sheet-2 ${editing !== "new" && editing?.product_id === p.product_id ? "bg-sheet-2" : ""}`}
-                    onClick={() => setEditing(p)}
+                    className={`${canManage ? "cursor-pointer hover:bg-sheet-2" : ""} border-b border-rule ${editing !== "new" && editing?.product_id === p.product_id ? "bg-sheet-2" : ""}`}
+                    onClick={() => canManage && setEditing(p)}
                   >
                     <td className="px-3 py-2.5">
-                      <button type="button" className="text-left font-medium text-ink hover:underline" onClick={() => setEditing(p)}>
+                      <button type="button" className="text-left font-medium text-ink hover:underline" onClick={() => canManage && setEditing(p)}>
                         {p.name}
                       </button>
                       <div className="text-xs text-ink-3">{p.sku}</div>
@@ -134,7 +138,7 @@ export function Products() {
         )}
         <SearchCheck />
       </div>
-      {editing && (
+      {editing && canManage && (
         <aside className="fixed inset-0 z-30 overflow-y-auto border-l border-rule bg-sheet md:static md:w-96 md:shrink-0" aria-label="Edit product">
           <ProductForm
             key={editing === "new" ? "new" : editing.product_id}

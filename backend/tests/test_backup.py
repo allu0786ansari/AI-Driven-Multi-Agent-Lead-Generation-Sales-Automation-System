@@ -18,9 +18,9 @@ from app.db.session import init_engine, session_scope
 from scripts import backup as backup_script
 
 
-def _add_lead(user_id: str, name: str) -> None:
+def _add_lead(business_id: str, name: str) -> None:
     with session_scope() as s:
-        s.add(Lead(user_id=user_id, name=name))
+        s.add(Lead(business_id=business_id, name=name))
 
 
 def _names() -> set[str]:
@@ -29,7 +29,7 @@ def _names() -> set[str]:
 
 
 def test_backup_is_a_checked_copy(user) -> None:  # noqa: ANN001
-    _add_lead(user.user_id, "Priya")
+    _add_lead(user.business_id, "Priya")
     info = backup.backup_now()
     assert info.path.exists() and info.path.parent == Path(get_settings().backup_dir)
     backup.check(info.path)
@@ -47,7 +47,7 @@ def test_backup_while_the_server_writes(user) -> None:  # noqa: ANN001
     def writer() -> None:
         i = 0
         while not stop.is_set():
-            _add_lead(user.user_id, f"lead {i}")
+            _add_lead(user.business_id, f"lead {i}")
             i += 1
 
     t = threading.Thread(target=writer)
@@ -85,9 +85,9 @@ def test_backup_if_due_makes_one_a_day(user) -> None:  # noqa: ANN001
 
 
 def test_restore_puts_the_backup_back_and_keeps_a_safety_copy(user) -> None:  # noqa: ANN001
-    _add_lead(user.user_id, "Before backup")
+    _add_lead(user.business_id, "Before backup")
     info = backup.backup_now()
-    _add_lead(user.user_id, "After backup")
+    _add_lead(user.business_id, "After backup")
     from app.db.session import get_engine
 
     get_engine().dispose()  # "server stopped"

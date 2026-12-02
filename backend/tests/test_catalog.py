@@ -28,25 +28,25 @@ def test_sample_catalog_is_valid() -> None:
 def test_import_is_idempotent_and_updates(user, tmp_path: Path) -> None:  # noqa: ANN001
     products = load_catalog_file(get_settings().catalog_path)
     with session_scope() as s:
-        r1 = import_catalog(s, user.user_id, products)
+        r1 = import_catalog(s, user.business_id, products)
     assert (r1.created, r1.updated, r1.unchanged) == (8, 0, 0)
 
     with session_scope() as s:
-        r2 = import_catalog(s, user.user_id, products)
+        r2 = import_catalog(s, user.business_id, products)
     assert (r2.created, r2.updated, r2.unchanged) == (0, 0, 8)
 
     changed = [
         p.model_copy(update={"price": Decimal("999.50")}) if p.sku == "EK-1.8-SS" else p for p in products
     ]
     with session_scope() as s:
-        r3 = import_catalog(s, user.user_id, changed)
+        r3 = import_catalog(s, user.business_id, changed)
     assert (r3.created, r3.updated, r3.unchanged) == (0, 1, 7)
 
     with session_scope() as s:
         assert s.scalar(select(func.count()).select_from(Product)) == 8
         kettle = s.scalar(select(Product).where(Product.sku == "EK-1.8-SS"))
         assert kettle.price == Decimal("999.50")
-        assert kettle.user_id == user.user_id
+        assert kettle.business_id == user.business_id
 
 
 @pytest.mark.parametrize(

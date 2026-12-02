@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { BarList, ColumnChart } from "../components/charts";
 import { ErrorNote, PageHeader, Spinner } from "../components/ui";
 import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { CHANNEL_LABEL, duration, formatINR, pct, SOURCE_LABEL } from "../lib/format";
 import type { AnalyticsCosts, AnalyticsSummary, Channel } from "../lib/types";
 
@@ -81,6 +82,7 @@ function Target({ ok, children }: { ok: boolean | null; children: ReactNode }) {
 }
 
 export function Analytics() {
+  const showCosts = useAuth().can("costs.view"); // admins only
   const [days, setDays] = useState<(typeof PERIODS)[number]>(30);
   const summary = useQuery({
     queryKey: ["analytics", "summary", days],
@@ -91,11 +93,12 @@ export function Analytics() {
     queryKey: ["analytics", "costs", days],
     queryFn: () => api<AnalyticsCosts>(`/api/analytics/costs?days=${days}`),
     placeholderData: keepPreviousData,
+    enabled: showCosts,
   });
 
   const s = summary.data;
   const c = costs.data;
-  const refreshing = summary.isPlaceholderData || costs.isPlaceholderData;
+  const refreshing = summary.isPlaceholderData || (showCosts && costs.isPlaceholderData);
 
   return (
     <div className="h-full overflow-y-auto bg-steel">
@@ -116,13 +119,13 @@ export function Analytics() {
         </div>
       </PageHeader>
 
-      {summary.isPending || costs.isPending ? (
+      {summary.isPending || (showCosts && costs.isPending) ? (
         <Spinner label="Loading numbers" />
-      ) : summary.isError || costs.isError ? (
+      ) : summary.isError || (showCosts && costs.isError) ? (
         <div className="p-6">
           <ErrorNote error={summary.error ?? costs.error} />
         </div>
-      ) : s && c ? (
+      ) : s ? (
         <div className={`flex flex-col gap-px bg-rule transition-opacity ${refreshing ? "opacity-60" : ""}`}>
           <div className="grid grid-cols-2 gap-px lg:grid-cols-5">
             <Tile label="New leads" value={String(s.leads.total)} sub={`${s.leads.today} today, ${s.leads.last_7_days} in the last 7 days`} />
@@ -133,9 +136,11 @@ export function Analytics() {
               value={duration(s.first_response.median_seconds)}
               sub={`median; ${pct(s.first_response.within_target_pct)} within a minute`}
             />
-            <div className="col-span-2 grid lg:col-span-1">
-              <Tile label="Messaging cost" value={rupees(c.total)} sub={`${rupees(c.per_lead)} per lead`} />
-            </div>
+            {c && (
+              <div className="col-span-2 grid lg:col-span-1">
+                <Tile label="Messaging cost" value={rupees(c.total)} sub={`${rupees(c.per_lead)} per lead`} />
+              </div>
+            )}
           </div>
 
           <Card title="New leads per day" intro={`Last ${s.period.days} days, ${s.period.timezone} time.`}>
@@ -242,6 +247,7 @@ export function Analytics() {
               />
             </Card>
 
+            {c && (
             <Card title="Messaging cost" intro={c.note}>
               <Facts
                 rows={[
@@ -253,8 +259,10 @@ export function Analytics() {
                 ]}
               />
             </Card>
+            )}
           </div>
 
+          {c && (
           <Card title="Cost per day" intro="Estimated WhatsApp cost of messages sent each day.">
             <ColumnChart
               title="Messaging cost per day"
@@ -280,6 +288,7 @@ export function Analytics() {
               </tbody>
             </table>
           </Card>
+          )}
         </div>
       ) : null}
     </div>

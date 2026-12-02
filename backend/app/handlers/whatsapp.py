@@ -12,7 +12,7 @@ from app.agents.engage import respond_to_whatsapp
 from app.alerts.notify import notify_failed
 from app.db.enums import DELIVERY_RANK, DeliveryStatus, EventStatus, EventType, PricingCategory
 from app.db.models import InboundEvent, Lead, Message
-from app.db.tenancy import resolve_user_id
+from app.db.tenancy import resolve_business_id
 from app.router.dispatcher import HandlerResult, register
 
 # A status can arrive a moment before our "sent" record is committed; retry a few times.
@@ -21,11 +21,11 @@ STATUS_LOOKUP_ATTEMPTS = 3
 
 @register(EventType.WHATSAPP_MESSAGE)
 def on_whatsapp_message(session: Session, event: InboundEvent) -> HandlerResult:
-    user_id = event.user_id or resolve_user_id(session)
-    if user_id is None:
+    business_id = event.business_id or resolve_business_id(session)
+    if business_id is None:
         return HandlerResult(EventStatus.IGNORED, "no business user exists yet")
-    event.user_id = user_id
-    capture = capture_whatsapp_message(session, user_id, event.payload)
+    event.business_id = business_id
+    capture = capture_whatsapp_message(session, business_id, event.payload)
     result = respond_to_whatsapp(session, capture)
     prefix = "new lead" if capture.created else "existing lead"
     return HandlerResult(result.status, f"{prefix} {capture.lead.lead_id}: {result.note}")

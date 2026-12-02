@@ -62,16 +62,16 @@ class NurtureConfig(BaseModel):
         return [s for s in self.steps if self.offer_text.strip() or not s.needs_offer]
 
 
-def get_config(session: Session, user_id: str) -> NurtureConfig:
-    row = session.get(BusinessSetting, (user_id, SETTINGS_KEY))
+def get_config(session: Session, business_id: str) -> NurtureConfig:
+    row = session.get(BusinessSetting, (business_id, SETTINGS_KEY))
     return NurtureConfig.model_validate(row.value) if row else NurtureConfig()
 
 
-def save_config(session: Session, user_id: str, config: NurtureConfig) -> None:
-    row = session.get(BusinessSetting, (user_id, SETTINGS_KEY))
+def save_config(session: Session, business_id: str, config: NurtureConfig) -> None:
+    row = session.get(BusinessSetting, (business_id, SETTINGS_KEY))
     value = config.model_dump(mode="json")
     if row is None:
-        session.add(BusinessSetting(user_id=user_id, key=SETTINGS_KEY, value=value))
+        session.add(BusinessSetting(business_id=business_id, key=SETTINGS_KEY, value=value))
     else:
         row.value = value
     session.flush()

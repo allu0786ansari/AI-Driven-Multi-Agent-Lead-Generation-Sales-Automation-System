@@ -57,8 +57,10 @@ def _pct(part: int, whole: int) -> float | None:
     return round(100 * part / whole, 1) if whole else None
 
 
-def _leads(session: Session, user_id: str, start: datetime) -> list[Lead]:
-    return list(session.scalars(select(Lead).where(Lead.user_id == user_id, Lead.created_at >= start)).all())
+def _leads(session: Session, business_id: str, start: datetime) -> list[Lead]:
+    return list(
+        session.scalars(select(Lead).where(Lead.business_id == business_id, Lead.created_at >= start)).all()
+    )
 
 
 def _messages_by_lead(session: Session, lead_ids: list[str]) -> dict[str, list[Message]]:
@@ -103,10 +105,12 @@ def _re_engaged(messages: list[Message]) -> bool:
     return any(any(f < t <= f + RE_ENGAGE_WINDOW for t in inbound) for f in follow_ups)
 
 
-def summary(session: Session, user_id: str, days: int = 30, now: datetime | None = None) -> dict[str, Any]:
+def summary(
+    session: Session, business_id: str, days: int = 30, now: datetime | None = None
+) -> dict[str, Any]:
     start, end, tz, day_list = _period(days, now)
-    rules = get_qualification(session, user_id)
-    leads = _leads(session, user_id, start)
+    rules = get_qualification(session, business_id)
+    leads = _leads(session, business_id, start)
     msgs = _messages_by_lead(session, [lead.lead_id for lead in leads])
     today = end.astimezone(tz).date()
 
@@ -145,17 +149,17 @@ def summary(session: Session, user_id: str, days: int = 30, now: datetime | None
     ]
     follow_ups_sent = session.scalars(
         select(Message.message_id).where(
-            Message.user_id == user_id, Message.sender == Sender.NURTURE, Message.timestamp >= start
+            Message.business_id == business_id, Message.sender == Sender.NURTURE, Message.timestamp >= start
         )
     ).all()
     consent = session.execute(
         select(ConsentEvent.type, ConsentEvent.source).where(
-            ConsentEvent.user_id == user_id, ConsentEvent.timestamp >= start
+            ConsentEvent.business_id == business_id, ConsentEvent.timestamp >= start
         )
     ).all()
     handoffs = session.scalars(
         select(Notification.notification_id).where(
-            Notification.user_id == user_id,
+            Notification.business_id == business_id,
             Notification.kind == NotificationKind.HANDOFF,
             Notification.created_at >= start,
         )
@@ -163,7 +167,7 @@ def summary(session: Session, user_id: str, days: int = 30, now: datetime | None
     feedback_rows = session.scalars(
         select(LeadActivity)
         .where(
-            LeadActivity.user_id == user_id,
+            LeadActivity.business_id == business_id,
             LeadActivity.kind == "feedback",
             LeadActivity.created_at >= start,
         )
@@ -230,12 +234,12 @@ def summary(session: Session, user_id: str, days: int = 30, now: datetime | None
     }
 
 
-def costs(session: Session, user_id: str, days: int = 30, now: datetime | None = None) -> dict[str, Any]:
+def costs(session: Session, business_id: str, days: int = 30, now: datetime | None = None) -> dict[str, Any]:
     start, end, tz, day_list = _period(days, now)
-    rules = get_qualification(session, user_id)
+    rules = get_qualification(session, business_id)
     rows = session.scalars(
         select(Message).where(
-            Message.user_id == user_id,
+            Message.business_id == business_id,
             Message.direction == Direction.OUTBOUND,
             Message.timestamp >= start,
         )
@@ -254,7 +258,7 @@ def costs(session: Session, user_id: str, days: int = 30, now: datetime | None =
         cat["messages"] += 1
         cat["cost"] += cost
 
-    leads = _leads(session, user_id, start)
+    leads = _leads(session, business_id, start)
     captured = len(leads)
     qualified = sum(1 for lead in leads if (lead.qualification_score or 0) >= rules.warm_threshold)
     bought = sum(1 for lead in leads if lead.status == LeadStatus.CONVERTED)

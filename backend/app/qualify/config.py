@@ -64,16 +64,16 @@ class QualificationConfig(BaseModel):
         return self
 
 
-def get_config(session: Session, user_id: str) -> QualificationConfig:
-    row = session.get(BusinessSetting, (user_id, SETTINGS_KEY))
+def get_config(session: Session, business_id: str) -> QualificationConfig:
+    row = session.get(BusinessSetting, (business_id, SETTINGS_KEY))
     return QualificationConfig.model_validate(row.value) if row else QualificationConfig()
 
 
-def save_config(session: Session, user_id: str, config: QualificationConfig) -> None:
-    row = session.get(BusinessSetting, (user_id, SETTINGS_KEY))
+def save_config(session: Session, business_id: str, config: QualificationConfig) -> None:
+    row = session.get(BusinessSetting, (business_id, SETTINGS_KEY))
     value = config.model_dump(mode="json")
     if row is None:
-        session.add(BusinessSetting(user_id=user_id, key=SETTINGS_KEY, value=value))
+        session.add(BusinessSetting(business_id=business_id, key=SETTINGS_KEY, value=value))
     else:
         row.value = value
     session.flush()

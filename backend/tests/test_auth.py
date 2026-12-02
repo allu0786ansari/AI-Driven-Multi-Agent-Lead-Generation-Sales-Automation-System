@@ -9,8 +9,9 @@ from app.auth.security import (
     hash_password,
     verify_password,
 )
-from app.auth.service import UserExistsError, create_user
 from app.db.session import session_scope
+from app.domain.errors import Conflict
+from app.services.team import BusinessService
 from tests.conftest import TEST_PASSWORD
 
 
@@ -28,8 +29,8 @@ def test_password_policy(bad: str) -> None:
 
 
 def test_duplicate_email_rejected_case_insensitive(user) -> None:  # noqa: ANN001
-    with pytest.raises(UserExistsError), session_scope() as s:
-        create_user(s, "owner@example.COM", "another-password")
+    with pytest.raises(Conflict), session_scope() as s:
+        BusinessService(s).register(admin_email="owner@example.COM", admin_password="another-password")
 
 
 def test_login_and_me(client: TestClient, auth_headers: dict[str, str]) -> None:

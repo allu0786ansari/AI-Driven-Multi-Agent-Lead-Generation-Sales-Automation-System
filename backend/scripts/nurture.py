@@ -39,7 +39,7 @@ def show() -> int:
             return 0
         planned, other = [], []
         for lead in leads:
-            plan = next_follow_up(s, lead, get_config(s, lead.user_id))
+            plan = next_follow_up(s, lead, get_config(s, lead.business_id))
             (planned if plan.due_at else other).append((lead, plan))
         print(f"Follow-ups planned ({len(planned)}):")
         for lead, plan in sorted(planned, key=lambda x: x[1].due_at):

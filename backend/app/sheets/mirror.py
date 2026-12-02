@@ -31,7 +31,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.db.models import BusinessSetting, Lead, User
+from app.db.models import Business, BusinessSetting, Lead
 from app.db.session import session_scope
 from app.integrations.errors import ExternalAPIError
 
@@ -74,9 +74,9 @@ def _cell(value: Any) -> str:
     return str(value)
 
 
-def build_rows(session: Session, user_id: str) -> list[list[str]]:
+def build_rows(session: Session, business_id: str) -> list[list[str]]:
     leads = session.scalars(
-        select(Lead).where(Lead.user_id == user_id).order_by(Lead.last_activity_at.desc())
+        select(Lead).where(Lead.business_id == business_id).order_by(Lead.last_activity_at.desc())
     ).all()
     rows = [[title for _, title in COLUMNS]]
     rows += [[_cell(getattr(lead, attr)) for attr, _ in COLUMNS] for lead in leads]
@@ -201,18 +201,18 @@ def get_writer() -> SheetsWriter | None:
     return None
 
 
-def sync_user(session: Session, user_id: str, writer: SheetsWriter) -> bool:
+def sync_business(session: Session, business_id: str, writer: SheetsWriter) -> bool:
     """Write the mirror if the rows changed since the last successful write. Returns True if written."""
-    rows = build_rows(session, user_id)
+    rows = build_rows(session, business_id)
     digest = hashlib.sha256(json.dumps(rows).encode("utf-8")).hexdigest()
-    state = session.get(BusinessSetting, (user_id, STATE_KEY))
+    state = session.get(BusinessSetting, (business_id, STATE_KEY))
     previous = state.value if state else {}
     if previous.get("hash") == digest:
         return False
     writer.write(rows, int(previous.get("rows", 0)))
     value = {"hash": digest, "rows": len(rows), "synced_rows": len(rows) - 1}
     if state is None:
-        session.add(BusinessSetting(user_id=user_id, key=STATE_KEY, value=value))
+        session.add(BusinessSetting(business_id=business_id, key=STATE_KEY, value=value))
     else:
         state.value = value
     log.info("sheets mirror updated", extra={"leads": len(rows) - 1, "mode": get_settings().sheets_mode})
@@ -226,9 +226,9 @@ def sync_all(writer: SheetsWriter | None = None) -> int:
         return 0
     written = 0
     with session_scope() as s:
-        for user_id in s.scalars(select(User.user_id)).all():
+        for business_id in s.scalars(select(Business.business_id).where(Business.is_active.is_(True))).all():
             try:
-                written += sync_user(s, user_id, writer)
+                written += sync_business(s, business_id, writer)
             except ExternalAPIError as exc:
                 # The reason is in the message too: plain-text logs do not show `extra` fields.
                 log.warning(

@@ -166,18 +166,18 @@ def _eligible():  # noqa: ANN202
     )
 
 
-def _candidates(session: Session, check_time: datetime, user_id: str | None):  # noqa: ANN202
+def _candidates(session: Session, check_time: datetime, business_id: str | None):  # noqa: ANN202
     q = _eligible().where(Lead.nurture_next_at.is_(None) | (Lead.nurture_next_at <= check_time))
-    if user_id:
-        q = q.where(Lead.user_id == user_id)
+    if business_id:
+        q = q.where(Lead.business_id == business_id)
     return session.scalars(q.order_by(Lead.created_at).limit(500)).all()
 
 
-def planned(session: Session, user_id: str, limit: int = 20) -> list[tuple[Lead, FollowUp]]:
+def planned(session: Session, business_id: str, limit: int = 20) -> list[tuple[Lead, FollowUp]]:
     """The next follow-ups, worked out now (read-only; the worker's schedule may be minutes old)."""
-    config = get_config(session, user_id)
+    config = get_config(session, business_id)
     out = []
-    for lead in session.scalars(_eligible().where(Lead.user_id == user_id).limit(1000)).all():
+    for lead in session.scalars(_eligible().where(Lead.business_id == business_id).limit(1000)).all():
         plan = next_follow_up(session, lead, config)
         if plan.due_at is not None:
             out.append((lead, plan))
@@ -186,7 +186,7 @@ def planned(session: Session, user_id: str, limit: int = 20) -> list[tuple[Lead,
 
 
 def run_nurture(
-    as_of: datetime | None = None, user_id: str | None = None, now: datetime | None = None
+    as_of: datetime | None = None, business_id: str | None = None, now: datetime | None = None
 ) -> dict[str, int]:
     """One pass: send follow-ups that are due, schedule the rest.
 
@@ -203,8 +203,8 @@ def run_nurture(
 
     with session_scope() as s:
         configs: dict[str, NurtureConfig] = {}
-        for lead in _candidates(s, check_time, user_id):
-            config = configs.setdefault(lead.user_id, get_config(s, lead.user_id))
+        for lead in _candidates(s, check_time, business_id):
+            config = configs.setdefault(lead.business_id, get_config(s, lead.business_id))
             plan = next_follow_up(s, lead, config, check_time)
             if plan.due_at is None:
                 lead.nurture_step = DONE

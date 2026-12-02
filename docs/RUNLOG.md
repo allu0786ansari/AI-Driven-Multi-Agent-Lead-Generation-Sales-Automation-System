@@ -875,3 +875,149 @@ docs/limitations_and_next_phase.md:
 3. Measure against the baseline for 4 weeks.
 4. Move to an always-on server with HTTPS.
 5. Postgres, a separate worker and several businesses, when volume needs it.
+
+---
+
+# Phase 2 - one business, a sales team
+
+Plan (agreed 2026-12-02; DECISIONS, "Phase 2"):
+
+| Week | Feature |
+|---|---|
+| 7 | Team accounts and roles |
+| 8 | Lead assignment and team inbox |
+| 9 | Admin panel |
+| 10 | Audit log page and team analytics |
+
+From now on the backend moves, week by week, to a layered class design (docs/architecture.md).
+
+## Week 7 - Team accounts, roles, audit log, layered design (2026-12-02) - branch `week-7`
+
+### What was built
+
+| Area | Files | Notes |
+|---|---|---|
+| Business vs people | `alembic/versions/0007_team_accounts.py`, `app/db/models.py` | `businesses` (the shop, same ID as before) and `users` (people with a role). `user_id` → `business_id` on every table. Your login becomes the first **Admin**, with the same email, password and session (D-041) |
+| Roles and permissions | `app/domain/roles.py`, `app/domain/principal.py`, `app/auth/deps.py` | Admin: everything. Salesperson: leads and replies, products and settings to read, analytics without costs, alerts. Every `/api` route names its permission |
+| Team | `app/services/team.py`, `app/api/team.py`, dashboard **Team** page | Add a person (temporary password, shown once), change role, deactivate/reactivate, reset password. Never yourself; always one active admin |
+| Sign-in | `app/services/auth.py`, `app/auth/routes.py`, dashboard **Choose your password** and **Your account** | A temporary password must be changed before anything else works. Deactivating someone or a password reset/change signs them out at once |
+| Audit log | `app/services/audit.py`, `app/api/audit.py` | Sign-ins (failed too), team changes, settings, catalog, erasures, follow-up runs. API now; the page comes in Week 10 (D-042) |
+| Layered design | `app/domain`, `app/repositories`, `app/services`, `app/api/errors.py`, `docs/architecture.md` | `Repository[T]`, `BusinessScopedRepository[T]`, services with permission checks, one error → HTTP mapping (D-043) |
+| Dashboard by role | `lib/auth.tsx` (`can`, `<Can>`), shell, Settings, Products, Analytics, lead page | Salespeople don't see Team or Activity, costs, product editing or erasing; settings are read-only for them. On phones the 5th tab is **You** (account, more pages, Sign out) |
+| Fixes | `alembic/env.py` | Database upgrades with real data could fail on SQLite; foreign keys are now checked after each migration (D-044) |
+
+### Test results (sandbox)
+
+- **Backend:** `pytest` **447 passed** on Python 3.13.18 and 3.11.18 (424 from Weeks 1-6 + 23 new:
+  test_team 21, test_migration_0007 2). `ruff check` / `ruff format --check` clean.
+- **Mutation checks** (each change breaks a test):
+  - deactivating does not sign out;
+  - no forced password change;
+  - the scoped repository ignores the business;
+  - a route without its permission;
+  - changing your own role allowed;
+  - token version ignored;
+  - a salesperson given costs.
+
+  The Team routes also stay protected without their route guard, because `TeamService` checks
+  again.
+- **Dashboard:** typecheck clean, **40 unit tests passed** (35 + 5: Team page, navigation by
+  role, read-only settings). Build: 406 kB JavaScript (123 kB gzipped).
+- **Browser tests:** **11 passed** against a live server with the demo (10 + the new team flow):
+  1. The admin adds "Ravi" and gets a temporary password.
+  2. Ravi signs in in another browser, must choose a password, sees no Team/Activity and no
+     "Add product".
+  3. Typing `/team` sends him back to his leads.
+  4. The admin deactivates him and his next click signs him out.
+
+  The phone test now also opens **You** and signs out.
+- **Real upgrade:** a database made by the **Week 6 code** (from `main`) with the demo loaded
+  and a takeover recorded was upgraded with the Week 7 code. Everything survived:
+  - all 8 leads, 8 products and analytics;
+  - sign-in with the same email and password;
+  - the Week 6 session token, still working;
+  - the takeover, now linked to the admin;
+  - `PRAGMA foreign_key_check` clean.
+- **Docker:** the Dockerfile is unchanged this week. Docker Hub is blocked in this sandbox, so
+  the reference run is GitHub CI, which builds from the official images and runs all 11
+  browser tests against the container.
+
+### Run it on Windows
+
+**Before anything: back up.** This week changes the database structure. The upgrade was tested on
+a Week 6 database, but take a copy anyway:
+```powershell
+# Docker:
+docker compose exec app python -m scripts.backup now
+# Without Docker (backend folder, venv active):
+python -m scripts.backup now
+```
+
+**Option A - Docker**
+```powershell
+git checkout main
+git pull                                  # after merging the Week 7 PR (or: git checkout week-7)
+docker compose up -d --build
+docker compose logs app                   # [bootstrap] database is up to date
+```
+The upgrade runs automatically on start.
+
+**Option B - without Docker**
+```powershell
+cd backend
+.\.venv\Scripts\Activate.ps1
+python -m alembic upgrade head            # Running upgrade 0006 -> 0007, team accounts ...
+python -m pytest                          # 447 passed
+cd ..\frontend
+npm ci
+npm test                                  # 40 passed
+npm run build
+cd ..\backend
+python -m uvicorn app.main:app --reload
+```
+
+**Optional `.env` tidy-up:** `DEFAULT_USER_ID` is now called `DEFAULT_BUSINESS_ID`. The old name
+still works; leave it empty in both cases.
+
+### Try it
+
+1. **Same sign-in.** Sign in as before. Bottom-left now shows your email · **Admin**, and there is
+   a **Team** page.
+2. **Add a salesperson.** Team → **Add a person** → name, email, role Salesperson. Copy the
+   temporary password (it is shown once).
+3. **Their first sign-in.** On a phone (or a private browser window), open the dashboard and sign
+   in with that email and temporary password. They must **choose a password** first. Then they
+   see leads, alerts, analytics without costs, products without editing, and settings they can't
+   change.
+4. **Deactivate.** As admin: Team → **Deactivate** on that person. Their next tap signs them out,
+   and they can't sign in again until you **Reactivate**.
+5. **Reset password.** Gives a new temporary password and signs them out everywhere.
+6. **Audit log.** Open http://127.0.0.1:8000/docs → `GET /api/audit` → Authorize with your
+   sign-in → Execute. You'll see each sign-in (failed ones too), the person you added, and so on.
+   The page for it comes in Week 10.
+7. **Locked out of every admin account?** Run:
+   ```powershell
+   python -m scripts.create_user --email backup@yourshop.in --role admin
+   ```
+   With Docker, put `docker compose exec app` in front.
+
+### Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Start-up stops with `migration left rows pointing at missing rows` | Don't retry. Keep the log and send it to me; restore yesterday's backup (`scripts.backup list` / `restore`) if you need the system now |
+| `Database tables not found or out of date` from a script | `python -m alembic upgrade head` (or restart the container) |
+| A salesperson sees "Your role does not allow this. Ask an admin." | Expected for admin-only actions; make them Admin on the Team page if they need it |
+| The Team page is missing | You are signed in as a Salesperson; only admins see it |
+| Someone forgot their password | Team → **Reset password**, give them the new temporary one |
+
+### Your actions this week
+- Back up, then upgrade (A or B above) and check you can sign in as before.
+- Add one salesperson and try their first sign-in on a phone.
+- Tell me who should get new leads in Week 8: everyone in turn (round-robin), whoever has the
+  fewest open leads, or no one until someone picks it up. I'll build all three, but the default
+  should be yours.
+
+### Next
+**Week 8 - lead assignment and team inbox.** Each lead gets an owner: automatic, or picked by hand.
+Salespeople see their own and unassigned leads, and alerts go to the lead's owner.

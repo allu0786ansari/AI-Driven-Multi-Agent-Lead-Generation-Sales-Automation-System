@@ -3,6 +3,8 @@
 Prototype that captures leads from Instagram/Facebook ads, comments and
 WhatsApp, answers product questions from a real catalog, qualifies and scores
 leads, alerts the salesperson about hot leads, and nurtures inactive ones.
+Phase 2 (from Week 7) makes it a tool for a sales team: one business, several
+people, Admin and Salesperson roles.
 
 ## Documents
 
@@ -16,6 +18,7 @@ leads, alerts the salesperson about hot leads, and nurtures inactive ones.
 | [docs/docker.md](docs/docker.md) | Running it in Docker: first start, moving existing data, backups, Ollama, ngrok, troubleshooting |
 | [docs/demo_script.md](docs/demo_script.md) | Stakeholder demo: a simulated rehearsal and the live version |
 | [docs/limitations_and_next_phase.md](docs/limitations_and_next_phase.md) | Known limitations, measured figures, costs and the next-phase plan |
+| [docs/architecture.md](docs/architecture.md) | How the backend is organised (Phase 2): domain, repositories, services, permissions |
 
 ## Repository layout
 
@@ -63,7 +66,7 @@ Useful commands (backend folder):
 | `python -m scripts.eval_retrieval` | Compare embedding models for product search |
 | `python -m scripts.load_catalog` | Import or update the product catalog |
 | `python -m scripts.backup` | Back up the database now; `list`; `restore <file> --yes` (server stopped) |
-| `python -m scripts.create_user --email ...` | Add a sign-in account |
+| `python -m scripts.create_user --email ... [--role admin\|salesperson]` | First run: the business and its admin. Later: add a person (normally on the Team page) |
 
 In Docker, put `docker compose exec app` in front of each command.
 

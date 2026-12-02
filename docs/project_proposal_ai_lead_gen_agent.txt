@@ -1,8 +1,28 @@
 PROJECT PROPOSAL
 AI-Driven Multi-Agent Lead Generation & Sales Automation System
 ==================================================================
-Revision 7 - 22 October 2026 (updated during the Week 6 build)
+Revision 8 - 2 December 2026 (Phase 2 begins: Week 7 build)
 (Companion document: technical_implementation_spec.txt)
+
+
+REVISION 8 NOTES (see docs/DECISIONS.md D-041 to D-044)
+---------------------------------------------------------
+- The six-week prototype is complete and running at the business.
+  Phase 2 (Weeks 7-10, Section 8) turns it into a tool for a sales team:
+  one business, several people, two roles (Admin and Salesperson).
+- Week 7 (built): team accounts. The owner's login becomes the first
+  admin with all the data intact. Admins add salespeople from the
+  dashboard with a temporary password, change roles, switch accounts
+  off (the person is signed out at once) and reset passwords. Salespeople
+  work leads and read products and settings; costs, settings changes,
+  the catalog, erasing data and the team are for admins. An audit log
+  records who changed what.
+- The backend code is reorganised into clear layers (rules, data access,
+  services) as features are added, so each rule lives in one place and
+  is tested on its own (docs/architecture.md).
+- Next: lead assignment and a team inbox (Week 8), an admin panel for
+  settings, templates and the catalog (Week 9), the audit log page and
+  per-salesperson results (Week 10).
 
 
 REVISION 7 NOTES (see docs/DECISIONS.md for the reasons)
@@ -467,6 +487,20 @@ Week 6 (built): demo preparation
   - End-to-end tests for each entry path, failure drills, Docker
     packaging, daily backups, demo script (docs/demo_script.md), known
     limitations and next-phase plan (docs/limitations_and_next_phase.md)
+
+PHASE 2 (Rev 8): one business, a sales team
+Week 7 (built): team accounts and roles
+  - Admin and Salesperson; Team page; temporary passwords that must be
+    changed; instant sign-out when an account is switched off; audit log
+Week 8: lead assignment and team inbox
+  - Each lead has an owner (automatic round-robin or least busy, or
+    chosen by hand); "My leads"; alerts go to the lead's owner
+Week 9: admin panel
+  - Settings, follow-up rules, alert routing, message rates, templates
+    and the catalog managed in the dashboard; sign-in lockout
+Week 10: audit log page and team results
+  - Who changed what, with filters; first-reply time, leads handled and
+    sales per salesperson
 
 
 9. SUCCESS CRITERIA FOR PROTOTYPE

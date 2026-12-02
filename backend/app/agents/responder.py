@@ -130,13 +130,13 @@ def fallback_reply(products: list[ProductRecord], closing_question: str | None =
 
 
 def retrieve_for_message(
-    session: Session, user_id: str, text: str, previous_interest: str | None = None
+    session: Session, business_id: str, text: str, previous_interest: str | None = None
 ) -> tuple[list[RetrievedProduct], list[str]]:
     notes: list[str] = []
     filters = parse_price_constraints(text)
     budget = filters if (filters.max_price is not None or filters.min_price is not None) else None
 
-    candidates = get_product_context(session, user_id, text, top_k=8)
+    candidates = get_product_context(session, business_id, text, top_k=8)
     named = any(mentions_product(text, h.product) for h in candidates)
     if not named and previous_interest:
         # "ok thanks", "budget 15000, delivery this week?" - keep talking about what they asked before
@@ -146,9 +146,9 @@ def retrieve_for_message(
     else:
         query = text
 
-    hits = get_product_context(session, user_id, query, filters=budget)
+    hits = get_product_context(session, business_id, query, filters=budget)
     if budget is not None and not hits:
-        hits = get_product_context(session, user_id, query)
+        hits = get_product_context(session, business_id, query)
         if hits:
             notes.append("nothing within the stated budget; showing closest products")
     return hits, notes
@@ -166,7 +166,7 @@ def generate_product_reply(
     retrieved: tuple[list[RetrievedProduct], list[str]] | None = None,
 ) -> ReplyOutcome:
     settings = get_settings()
-    hits, notes = retrieved or retrieve_for_message(session, lead.user_id, customer_text)
+    hits, notes = retrieved or retrieve_for_message(session, lead.business_id, customer_text)
     products = [h.product for h in hits]
 
     extra = ""

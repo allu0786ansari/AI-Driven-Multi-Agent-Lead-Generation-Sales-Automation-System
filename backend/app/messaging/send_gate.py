@@ -196,7 +196,7 @@ def _record(
     now: datetime,
 ) -> SendResult:
     message = Message(
-        user_id=lead.user_id,
+        business_id=lead.business_id,
         lead_id=lead.lead_id,
         channel=channel,
         direction=Direction.OUTBOUND,

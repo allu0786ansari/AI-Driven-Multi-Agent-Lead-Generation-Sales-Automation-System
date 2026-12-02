@@ -116,7 +116,7 @@ def classify_comment(text: str) -> tuple[CommentIntent, str]:
         return classify_rules(text), "rules"
 
 
-def handle_comment(session: Session, user_id: str, info: CommentInfo) -> HandlerResult:
+def handle_comment(session: Session, business_id: str, info: CommentInfo) -> HandlerResult:
     settings = get_settings()
     if not info.author_id or info.author_id == info.account_id:
         return HandlerResult(EventStatus.IGNORED, "our own comment")
@@ -136,7 +136,7 @@ def handle_comment(session: Session, user_id: str, info: CommentInfo) -> Handler
     if intent == CommentIntent.OTHER:
         return HandlerResult(EventStatus.IGNORED, f"{prefix}: no action")
 
-    capture = capture_comment(session, user_id, info)
+    capture = capture_comment(session, business_id, info)
     lead = capture.lead
     key = f"private_reply:{info.comment_id}"
 
@@ -159,14 +159,14 @@ def handle_comment(session: Session, user_id: str, info: CommentInfo) -> Handler
         hand_off(session, lead, "Complaint in a public comment.", info.comment_id, info.text)
         return HandlerResult(note=f"{prefix}: private reply {decision}; handed off")
 
-    linked = linked_product(session, lead.user_id, info.post_id)
+    linked = linked_product(session, lead.business_id, info.post_id)
     if linked is not None:
         apply_link(lead, linked)
         query = f"{info.text} {linked.name}"  # "how much is this?" -> about the product in the post
     else:
         query = info.text
         prefix += f" [post {info.post_id or '?'} has no linked product]"
-    retrieved = retrieve_for_message(session, lead.user_id, query, lead.product_interest)
+    retrieved = retrieve_for_message(session, lead.business_id, query, lead.product_interest)
     question = preview_next_question(session, lead, info.text, retrieved[0])
     outcome = generate_product_reply(
         session, lead, info.text, capture.message.message_id,

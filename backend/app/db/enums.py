@@ -3,6 +3,13 @@
 from enum import StrEnum
 
 
+class Role(StrEnum):
+    """What a team member may do (app/domain/roles.py has the permissions of each)."""
+
+    ADMIN = "admin"
+    SALESPERSON = "salesperson"
+
+
 class LeadStatus(StrEnum):
     NEW = "new"
     HOT = "hot"

@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useToast } from "../components/toasts";
 import { Button, ErrorNote, Field, Input, PageHeader, Select, Spinner } from "../components/ui";
 import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { dateTime, displayName, TEMPLATE_LABEL } from "../lib/format";
 import type { NurtureConfig, NurtureParam, Product, QualificationConfig, Slot, Template, Upcoming } from "../lib/types";
 
@@ -31,12 +32,16 @@ const SLOT_LABEL: Record<Slot, string> = {
   budget: "Budget",
 };
 
-function Block({ title, intro, children }: { title: string; intro: string; children: ReactNode }) {
+/** A settings section. `editable={false}` shows it read-only (salespeople; the server refuses changes too). */
+function Block({ title, intro, children, editable = true }: { title: string; intro: string; children: ReactNode; editable?: boolean }) {
   return (
     <section className="border-b border-rule px-5 py-8 md:px-8">
       <h2 className="text-[19px] font-semibold">{title}</h2>
       <p className="mt-1 max-w-prose text-sm text-ink-2">{intro}</p>
-      <div className="mt-5">{children}</div>
+      {!editable && <p className="mt-2 text-xs font-medium text-ink-3">Only an admin can change these.</p>}
+      <fieldset disabled={!editable} className="mt-5 min-w-0 disabled:opacity-90">
+        {children}
+      </fieldset>
     </section>
   );
 }
@@ -56,6 +61,7 @@ export function Settings() {
 }
 
 function Qualification() {
+  const editable = useAuth().can("settings.manage");
   const qc = useQueryClient();
   const toast = useToast();
   const remote = useQuery({ queryKey: ["settings", "qualification"], queryFn: () => api<QualificationConfig>("/api/settings/qualification") });
@@ -85,6 +91,7 @@ function Qualification() {
   return (
     <>
       <Block
+        editable={editable}
         title="Questions the assistant asks"
         intro="Each reply ends with the first question in this list that the customer hasn't answered yet. Put the most useful first."
       >
@@ -132,6 +139,7 @@ function Qualification() {
       </Block>
 
       <Block
+        editable={editable}
         title="What makes a lead hot"
         intro="Each thing the customer tells us adds points, up to 100. Leads at or above the hot line alert you right away."
       >
@@ -196,6 +204,7 @@ const PARAM_LABEL: Record<NurtureParam, string> = { first_name: "first name", pr
 const PARAMS_BY_COUNT: NurtureParam[][] = [[], ["first_name"], ["first_name", "product"], ["first_name", "product", "offer"]];
 
 function FollowUps() {
+  const editable = useAuth().can("settings.manage");
   const qc = useQueryClient();
   const toast = useToast();
   const remote = useQuery({ queryKey: ["settings", "nurture"], queryFn: () => api<NurtureConfig>("/api/settings/nurture") });
@@ -232,6 +241,7 @@ function FollowUps() {
 
   return (
     <Block
+      editable={editable}
       title="Follow-ups"
       intro="When a customer who agreed to offers goes quiet, an approved WhatsApp template reminds them. Any message from the customer stops the sequence; it starts again if they go quiet again. Never sent to someone who opted out, a lead marked Contacted, Bought or Lost, or while you are handling the conversation."
     >
@@ -366,6 +376,7 @@ function FollowUps() {
 }
 
 function ContentLinks() {
+  const editable = useAuth().can("settings.manage");
   const qc = useQueryClient();
   const toast = useToast();
   const remote = useQuery({ queryKey: ["settings", "links"], queryFn: () => api<{ links: Record<string, string> }>("/api/settings/content-products") });
@@ -388,6 +399,7 @@ function ContentLinks() {
 
   return (
     <Block
+      editable={editable}
       title="Posts and ads"
       intro='Link a post, reel or ad to the product it shows, so "How much is this?" gets the right price. The ID is shown in the lead details as "Details" (for example "Instagram comment on post 1790…").'
     >
@@ -464,12 +476,13 @@ const META_STATUS: Record<string, string> = {
 };
 
 function System() {
+  const { can } = useAuth();
   const health = useQuery({ queryKey: ["health"], queryFn: () => api<Health>("/api/health?deep=true") });
   const h = health.data;
   const meta = useQuery({
     queryKey: ["meta-events"],
     queryFn: () => api<MetaEvents>("/api/meta-events?limit=1"),
-    enabled: h?.meta_feedback === "on",
+    enabled: h?.meta_feedback === "on" && can("system.view"),
   });
   const metaCounts = Object.entries(meta.data?.counts_by_status ?? {})
     .map(([k, n]) => `${n} ${META_STATUS[k] ?? k}`)

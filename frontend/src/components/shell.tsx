@@ -1,19 +1,29 @@
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, Bell, History, LogOut, MessagesSquare, Package, SlidersHorizontal } from "lucide-react";
+import { BarChart3, Bell, History, LogOut, MessagesSquare, Package, SlidersHorizontal, UserRound, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { api } from "../lib/api";
-import { useAuth } from "../lib/auth";
+import { useAuth, type Permission } from "../lib/auth";
 import type { LiveState } from "../lib/live";
 import type { Counts } from "../lib/types";
 
-const NAV = [
-  { to: "/leads", label: "Leads", icon: MessagesSquare, badge: "needs" as const },
-  { to: "/alerts", label: "Alerts", icon: Bell, badge: "alerts" as const },
+interface NavItem {
+  to: string;
+  label: string;
+  icon: typeof Bell;
+  badge?: "needs" | "alerts";
+  /** Shown only to people with this permission (the page is guarded too). */
+  permission?: Permission;
+}
+
+export const NAV: NavItem[] = [
+  { to: "/leads", label: "Leads", icon: MessagesSquare, badge: "needs" },
+  { to: "/alerts", label: "Alerts", icon: Bell, badge: "alerts" },
   { to: "/analytics", label: "Analytics", icon: BarChart3 },
   { to: "/products", label: "Products", icon: Package },
   { to: "/settings", label: "Settings", icon: SlidersHorizontal },
-  { to: "/activity", label: "Activity", icon: History },
+  { to: "/team", label: "Team", icon: Users, permission: "team.manage" },
+  { to: "/activity", label: "Activity", icon: History, permission: "system.view" },
 ];
 
 const LIVE_TEXT: Record<LiveState, string> = {
@@ -35,7 +45,8 @@ function Badge({ n, hot = false }: { n: number | undefined; hot?: boolean }) {
 }
 
 export function Shell({ live }: { live: LiveState }) {
-  const { me, signOut } = useAuth();
+  const { me, can, signOut } = useAuth();
+  const nav = NAV.filter((n) => !n.permission || can(n.permission));
   const counts = useQuery({ queryKey: ["counts"], queryFn: () => api<Counts>("/api/leads/counts"), refetchInterval: 30000 });
   const unread = useQuery({
     queryKey: ["notifications", "unread-count"],
@@ -67,17 +78,24 @@ export function Shell({ live }: { live: LiveState }) {
           <img src="/favicon.svg" alt="" className="size-7" />
           <div className="min-w-0">
             <p className="wide truncate text-[15px] font-extrabold">Lead desk</p>
-            <p className="truncate text-xs text-ink-3">{me?.business_name || me?.email || " "}</p>
+            <p className="truncate text-xs text-ink-3">{me?.business_name || " "}</p>
           </div>
         </div>
         <div className="flex flex-col gap-0.5 px-3">
-          {NAV.map((n) => link(n.to, n.label, n.icon, n.badge ? <Badge n={badges[n.badge]} hot={n.badge === "needs"} /> : null, false))}
+          {nav.map((n) => link(n.to, n.label, n.icon, n.badge ? <Badge n={badges[n.badge]} hot={n.badge === "needs"} /> : null, false))}
         </div>
         <div className="mt-auto flex flex-col gap-2 border-t border-rule px-5 py-4 text-xs text-ink-3">
           <span className="flex items-center gap-2" title="Live updates from the server">
             <span className="size-2 rounded-full" style={{ background: live === "live" ? "var(--ok)" : live === "connecting" ? "var(--warm)" : "var(--ink-3)" }} />
             {LIVE_TEXT[live]}
           </span>
+          <NavLink to="/account" className="flex min-w-0 items-center gap-2 hover:text-ink" title="Your account and password">
+            <UserRound className="size-3.5 shrink-0" aria-hidden />
+            <span className="min-w-0 truncate">
+              {me?.name || me?.email}
+              {me && <span className="text-ink-3"> · {me.role_label}</span>}
+            </span>
+          </NavLink>
           <button type="button" onClick={signOut} className="flex items-center gap-2 text-left hover:text-ink">
             <LogOut className="size-3.5" aria-hidden />
             Sign out
@@ -90,7 +108,9 @@ export function Shell({ live }: { live: LiveState }) {
       </main>
 
       <nav className="flex shrink-0 border-t border-rule bg-sheet md:hidden" aria-label="Main">
-        {NAV.slice(0, 5).map((n) => link(n.to, n.label, n.icon, n.badge ? <Badge n={badges[n.badge]} hot={n.badge === "needs"} /> : null, true))}
+        {nav.slice(0, 4).map((n) => link(n.to, n.label, n.icon, n.badge ? <Badge n={badges[n.badge]} hot={n.badge === "needs"} /> : null, true))}
+        {/* Phones have room for five: the account page links to the rest and has Sign out. */}
+        {link("/account", "You", UserRound, null, true)}
       </nav>
     </div>
   );

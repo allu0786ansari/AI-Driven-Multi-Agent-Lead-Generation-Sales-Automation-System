@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.models import InboundEvent
-from app.db.tenancy import resolve_user_id
+from app.db.tenancy import resolve_business_id
 from app.logging_config import new_trace_id
 from app.webhooks.parse import parse_webhook
 
@@ -41,7 +41,7 @@ def ingest_webhook(session: Session, endpoint: str, body: dict[str, Any]) -> Ing
     existing = set(
         session.scalars(select(InboundEvent.platform_event_id).where(InboundEvent.platform_event_id.in_(ids)))
     )
-    user_id = resolve_user_id(session, body)
+    business_id = resolve_business_id(session, body)
     seen_in_batch: set[str] = set()
 
     for ev in parsed.events:
@@ -51,7 +51,7 @@ def ingest_webhook(session: Session, endpoint: str, body: dict[str, Any]) -> Ing
         seen_in_batch.add(ev.platform_event_id)
         row = InboundEvent(
             platform_event_id=ev.platform_event_id,
-            user_id=user_id,
+            business_id=business_id,
             endpoint=endpoint,
             event_type=ev.event_type.value,
             payload=ev.payload,

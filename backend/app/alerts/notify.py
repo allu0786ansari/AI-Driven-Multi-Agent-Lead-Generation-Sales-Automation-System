@@ -95,7 +95,7 @@ def notify(
     if existing is not None:
         return existing
     note = Notification(
-        user_id=lead.user_id,
+        business_id=lead.business_id,
         lead_id=lead.lead_id,
         kind=kind,
         title=TITLES[kind].format(who=_who(lead)),

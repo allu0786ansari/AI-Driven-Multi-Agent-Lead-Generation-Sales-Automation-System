@@ -62,12 +62,14 @@ def _order_value(session: Session, lead: Lead) -> Decimal | None:
     price = None
     if slots.get("product"):
         price = session.scalar(
-            select(Product.price).where(Product.user_id == lead.user_id, Product.name == slots["product"])
+            select(Product.price).where(
+                Product.business_id == lead.business_id, Product.name == slots["product"]
+            )
         )
     if price is None and (slots.get("category") or lead.product_interest):
         price = session.scalar(
             select(func.min(Product.price)).where(
-                Product.user_id == lead.user_id,
+                Product.business_id == lead.business_id,
                 Product.category == (slots.get("category") or lead.product_interest),
             )
         )
@@ -87,7 +89,7 @@ def queue_stage(session: Session, lead: Lead, stage: str) -> list[MetaEvent]:
         if session.scalar(select(MetaEvent.event_id).where(MetaEvent.idempotency_key == key)):
             return
         ev = MetaEvent(
-            user_id=lead.user_id, lead_id=lead.lead_id, kind=kind, stage=stage, event_name=name,
+            business_id=lead.business_id, lead_id=lead.lead_id, kind=kind, stage=stage, event_name=name,
             payload=payload, idempotency_key=key, next_attempt_at=now,
         )  # fmt: skip
         session.add(ev)

@@ -156,7 +156,7 @@ def record_opt_out(session: Session, lead: Lead, source: str, channel: str = Cha
     lead.nurture_next_at = None
     session.add(
         ConsentEvent(
-            user_id=lead.user_id, lead_id=lead.lead_id, type=ConsentType.OPT_OUT,
+            business_id=lead.business_id, lead_id=lead.lead_id, type=ConsentType.OPT_OUT,
             channel=channel, source=source, timestamp=now,
         )
     )  # fmt: skip
@@ -176,7 +176,7 @@ def record_opt_in(
     lead.nurture_next_at = None
     session.add(
         ConsentEvent(
-            user_id=lead.user_id, lead_id=lead.lead_id, type=ConsentType.OPT_IN,
+            business_id=lead.business_id, lead_id=lead.lead_id, type=ConsentType.OPT_IN,
             channel=channel, source=source, wording_shown=wording, timestamp=now,
         )
     )  # fmt: skip

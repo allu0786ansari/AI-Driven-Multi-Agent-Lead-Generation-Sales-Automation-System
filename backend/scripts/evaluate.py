@@ -69,9 +69,9 @@ def _prepare_database(catalog: Path) -> str:
     from alembic import command
     from alembic.config import Config
 
-    from app.auth.service import create_user
     from app.catalog.loader import import_catalog, load_catalog_file
     from app.db.session import init_engine, session_scope
+    from app.services.team import BusinessService
 
     path = Path(tempfile.mkdtemp(prefix="leadgen-eval-")) / "eval.db"
     url = f"sqlite:///{path.as_posix()}"
@@ -83,9 +83,13 @@ def _prepare_database(catalog: Path) -> str:
     command.upgrade(cfg, "head")
     init_engine(url)
     with session_scope() as s:
-        user = create_user(s, "eval@example.com", "evaluation-only-password", "Evaluation", "")
-        import_catalog(s, user.user_id, load_catalog_file(str(catalog)))
-        return user.user_id
+        user = BusinessService(s).register(
+            admin_email="eval@example.com",
+            admin_password="evaluation-only-password",
+            business_name="Evaluation",
+        )
+        import_catalog(s, user.business_id, load_catalog_file(str(catalog)))
+        return user.business_id
 
 
 def _comment(case: dict[str, Any]) -> Outcome:
@@ -100,7 +104,7 @@ def _comment(case: dict[str, Any]) -> Outcome:
     )  # fmt: skip
 
 
-def _message(case: dict[str, Any], user_id: str) -> Outcome:
+def _message(case: dict[str, Any], business_id: str) -> Outcome:
     from sqlalchemy.orm import Session
 
     from app.agents.consent import is_opt_out
@@ -124,7 +128,7 @@ def _message(case: dict[str, Any], user_id: str) -> Outcome:
         return Outcome(case, all(checks.values()), "opt-out", checks, "; ".join(details))
 
     with Session(get_engine()) as s:
-        lead = Lead(user_id=user_id, product_interest=case.get("context_interest"), qualify_slots={})
+        lead = Lead(business_id=business_id, product_interest=case.get("context_interest"), qualify_slots={})
         s.add(lead)
         s.flush()
         human = wants_human(text) or needs_support(text)  # same order as app/agents/engage.py
@@ -132,7 +136,7 @@ def _message(case: dict[str, Any], user_id: str) -> Outcome:
             got = "asks for a person / complaint -> handoff"
             handed_off, skus, wrong_price = True, [], False
         else:
-            retrieved = retrieve_for_message(s, user_id, text, lead.product_interest)
+            retrieved = retrieve_for_message(s, business_id, text, lead.product_interest)
             question = preview_next_question(s, lead, text, retrieved[0])
             outcome = generate_product_reply(
                 s, lead, text, channel_label="WhatsApp", next_question=question, retrieved=retrieved
@@ -179,11 +183,11 @@ def _pct(n: int, d: int) -> float | None:
 
 
 def evaluate(cases: list[dict[str, Any]], catalog: Path) -> dict[str, Any]:
-    user_id = _prepare_database(catalog)
+    business_id = _prepare_database(catalog)
     from app.llm.factory import get_llm_client
 
     started = time.monotonic()
-    outcomes = [_comment(c) if c["kind"] == "comment" else _message(c, user_id) for c in cases]
+    outcomes = [_comment(c) if c["kind"] == "comment" else _message(c, business_id) for c in cases]
     settings = get_settings()
     llm = get_llm_client()
     metrics: dict[str, Any] = {}

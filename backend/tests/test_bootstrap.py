@@ -42,10 +42,10 @@ def test_first_start_creates_account_and_loads_catalog_once(env, capsys: pytest.
     )
     assert bootstrap.main([]) == 0
     out = capsys.readouterr().out
-    assert "created the first account: owner@store.test" in out and "loaded the catalog" in out
+    assert "created the first account (admin): owner@store.test" in out and "loaded the catalog" in out
     with session_scope() as s:
         [user] = s.scalars(select(User)).all()
-        assert user.business_name == "Shop"
+        assert user.business.business_name == "Shop" and user.role == "admin"
         products = s.scalar(select(func.count()).select_from(Product))
     assert products == 8
 

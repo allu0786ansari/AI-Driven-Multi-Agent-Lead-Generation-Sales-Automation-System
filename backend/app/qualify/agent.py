@@ -63,7 +63,7 @@ def _inbound_count(session: Session, lead: Lead) -> int:
 
 def _reference_price(session: Session, lead: Lead, slots: QualifySlots) -> Decimal | None:
     """Cheapest price among products matching what the lead wants."""
-    q = select(func.min(Product.price)).where(Product.user_id == lead.user_id)
+    q = select(func.min(Product.price)).where(Product.business_id == lead.business_id)
     if slots.product:
         q = q.where((Product.name == slots.product) | (Product.sku == slots.product))
     elif slots.category:
@@ -117,7 +117,7 @@ def process_message(
     llm_slots: QualifySlots | None = None,
     hits: list[RetrievedProduct] | None = None,
 ) -> QualifyResult:
-    config = get_config(session, lead.user_id)
+    config = get_config(session, lead.business_id)
 
     found = (
         quantity_from_hits(text, hits)
@@ -160,4 +160,4 @@ def preview_next_question(
         .merged_with(product_from_hits(text, hits))
     )
     slots = current_slots(lead).merged_with(found)
-    return next_question(slots, get_config(session, lead.user_id))
+    return next_question(slots, get_config(session, lead.business_id))

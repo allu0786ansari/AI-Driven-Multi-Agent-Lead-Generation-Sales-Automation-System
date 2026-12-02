@@ -22,7 +22,7 @@ TEXT = OutboundContent(text="Hello!")
 TEMPLATE = OutboundContent(template_name="lead_form_welcome", template_params=["Priya", "air fryers"])
 
 
-def _lead(user_id: str, **fields) -> str:  # noqa: ANN003
+def _lead(business_id: str, **fields) -> str:  # noqa: ANN003
     now = utcnow()
     defaults = {
         "contact_phone": "+919876543210",
@@ -30,7 +30,7 @@ def _lead(user_id: str, **fields) -> str:  # noqa: ANN003
         "service_window_expires_at": now + timedelta(hours=23),
     }
     with session_scope() as s:
-        lead = Lead(user_id=user_id, qualify_slots={}, **{**defaults, **fields})
+        lead = Lead(business_id=business_id, qualify_slots={}, **{**defaults, **fields})
         s.add(lead)
         s.flush()
         return lead.lead_id
@@ -46,20 +46,20 @@ def _queue(lead_id: str, content: OutboundContent = TEXT, key: str = "k1", **kw)
 
 
 def test_text_in_service_window_is_billed_as_service(user) -> None:  # noqa: ANN001
-    result, msg, cost = _queue(_lead(user.user_id))
+    result, msg, cost = _queue(_lead(user.business_id))
     assert result.decision == Decision.QUEUED
     assert msg == (PricingCategory.SERVICE, Decimal("0.1200"))
     assert cost == Decimal("0.1200")
 
 
 def test_text_outside_window_needs_template(user) -> None:  # noqa: ANN001
-    lead_id = _lead(user.user_id, service_window_expires_at=utcnow() - timedelta(minutes=1))
+    lead_id = _lead(user.business_id, service_window_expires_at=utcnow() - timedelta(minutes=1))
     result, _, _ = _queue(lead_id)
     assert result.decision == Decision.NEEDS_TEMPLATE
 
 
 def test_ctwa_reply_within_24h_opens_free_entry_window(user) -> None:  # noqa: ANN001
-    lead_id = _lead(user.user_id, ctwa_message_at=utcnow() - timedelta(hours=2))
+    lead_id = _lead(user.business_id, ctwa_message_at=utcnow() - timedelta(hours=2))
     result, msg, cost = _queue(lead_id)
     assert msg == (PricingCategory.FREE_ENTRY, Decimal("0"))
     with session_scope() as s:
@@ -73,13 +73,13 @@ def test_ctwa_reply_within_24h_opens_free_entry_window(user) -> None:  # noqa: A
 
 
 def test_ctwa_reply_after_24h_is_not_free(user) -> None:  # noqa: ANN001
-    lead_id = _lead(user.user_id, ctwa_message_at=utcnow() - timedelta(hours=25))
+    lead_id = _lead(user.business_id, ctwa_message_at=utcnow() - timedelta(hours=25))
     _, msg, _ = _queue(lead_id)
     assert msg[0] == PricingCategory.SERVICE
 
 
 def test_marketing_template_needs_opt_in(user) -> None:  # noqa: ANN001
-    lead_id = _lead(user.user_id)
+    lead_id = _lead(user.business_id)
     result, _, _ = _queue(lead_id, TEMPLATE)
     assert (result.decision, result.reason) == (
         Decision.BLOCKED,
@@ -93,18 +93,18 @@ def test_marketing_template_needs_opt_in(user) -> None:  # noqa: ANN001
 
 
 def test_template_allowed_outside_window(user) -> None:  # noqa: ANN001
-    lead_id = _lead(user.user_id, whatsapp_opt_in=True, service_window_expires_at=None)
+    lead_id = _lead(user.business_id, whatsapp_opt_in=True, service_window_expires_at=None)
     assert _queue(lead_id, TEMPLATE)[0].decision == Decision.QUEUED
 
 
 def test_opted_out_blocked_except_confirmation(user) -> None:  # noqa: ANN001
-    lead_id = _lead(user.user_id, opted_out=True)
+    lead_id = _lead(user.business_id, opted_out=True)
     assert _queue(lead_id)[0].reason == "lead opted out"
     assert _queue(lead_id, allow_opted_out=True)[0].decision == Decision.QUEUED
 
 
 def test_takeover_blocks_agent_not_salesperson(user) -> None:  # noqa: ANN001
-    lead_id = _lead(user.user_id, is_human_takeover=True)
+    lead_id = _lead(user.business_id, is_human_takeover=True)
     assert _queue(lead_id)[0].reason == "human takeover active"
     assert _queue(lead_id, sender=Sender.SALESPERSON)[0].decision == Decision.QUEUED
 
@@ -122,11 +122,11 @@ def test_takeover_blocks_agent_not_salesperson(user) -> None:  # noqa: ANN001
     ],
 )
 def test_other_blocks(user, fields, kwargs, reason) -> None:  # noqa: ANN001
-    assert _queue(_lead(user.user_id, **fields), **kwargs)[0].reason == reason
+    assert _queue(_lead(user.business_id, **fields), **kwargs)[0].reason == reason
 
 
 def test_guardrail_blocks_wrong_price(user) -> None:  # noqa: ANN001
-    lead_id = _lead(user.user_id)
+    lead_id = _lead(user.business_id)
     bad = OutboundContent(text="The air fryer is ₹3,999!")
     result, _, _ = _queue(lead_id, bad, context_products=[AF])
     assert result.decision == Decision.BLOCKED and "guardrail" in result.reason
@@ -135,7 +135,7 @@ def test_guardrail_blocks_wrong_price(user) -> None:  # noqa: ANN001
 
 
 def test_idempotent(user) -> None:  # noqa: ANN001
-    lead_id = _lead(user.user_id)
+    lead_id = _lead(user.business_id)
     first = _queue(lead_id)[0]
     second = _queue(lead_id)[0]
     assert second.reason == "already queued (idempotent)"
@@ -147,7 +147,7 @@ def test_idempotent(user) -> None:  # noqa: ANN001
 
 def test_content_must_be_text_xor_template(user) -> None:  # noqa: ANN001
     with pytest.raises(ValueError):
-        _queue(_lead(user.user_id), OutboundContent())
+        _queue(_lead(user.business_id), OutboundContent())
 
 
 # ------------------------------------------------------------------- outbox
@@ -159,7 +159,7 @@ def _messages() -> list[Message]:
 
 
 def test_outbox_sends_text_and_template(user) -> None:  # noqa: ANN001
-    lead_id = _lead(user.user_id, whatsapp_opt_in=True)
+    lead_id = _lead(user.business_id, whatsapp_opt_in=True)
     _queue(lead_id)
     _queue(lead_id, TEMPLATE, key="k2")
     assert deliver_pending() == {"sent": 2}
@@ -173,7 +173,7 @@ def test_outbox_sends_text_and_template(user) -> None:  # noqa: ANN001
 
 
 def test_outbox_retries_transient_then_succeeds(user) -> None:  # noqa: ANN001
-    _queue(_lead(user.user_id))
+    _queue(_lead(user.business_id))
     get_whatsapp_sender().fail_next.append(ExternalAPIError("503", transient=True))
     assert deliver_pending() == {"queued": 1}
     [m] = _messages()
@@ -185,14 +185,14 @@ def test_outbox_retries_transient_then_succeeds(user) -> None:  # noqa: ANN001
 
 
 def test_outbox_permanent_error_fails(user) -> None:  # noqa: ANN001
-    _queue(_lead(user.user_id))
+    _queue(_lead(user.business_id))
     get_whatsapp_sender().fail_next.append(ExternalAPIError("re-engagement", transient=False, code=131047))
     assert deliver_pending() == {"failed": 1}
     assert "re-engagement" in _messages()[0].error
 
 
 def test_outbox_gives_up_after_max_attempts(user) -> None:  # noqa: ANN001
-    _queue(_lead(user.user_id))
+    _queue(_lead(user.business_id))
     for _ in range(3):
         get_whatsapp_sender().fail_next.append(ExternalAPIError("timeout", transient=True))
         with session_scope() as s:
@@ -204,7 +204,7 @@ def test_outbox_gives_up_after_max_attempts(user) -> None:  # noqa: ANN001
 
 
 def test_outbox_never_resends_stuck_message(user) -> None:  # noqa: ANN001
-    _queue(_lead(user.user_id))
+    _queue(_lead(user.business_id))
     with session_scope() as s:
         m = s.scalar(select(Message))
         m.delivery_status = DeliveryStatus.SENDING

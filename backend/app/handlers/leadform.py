@@ -8,7 +8,7 @@ from app.agents.capture import capture_lead_form
 from app.config import get_settings
 from app.db.enums import EventStatus, EventType, PricingCategory
 from app.db.models import InboundEvent
-from app.db.tenancy import resolve_user_id
+from app.db.tenancy import resolve_business_id
 from app.integrations.factory import get_meta_graph
 from app.messaging.send_gate import OutboundContent, queue_message
 from app.router.dispatcher import HandlerResult, register
@@ -16,15 +16,15 @@ from app.router.dispatcher import HandlerResult, register
 
 @register(EventType.PAGE_LEADGEN)
 def on_leadgen(session: Session, event: InboundEvent) -> HandlerResult:
-    user_id = event.user_id or resolve_user_id(session)
-    if user_id is None:
+    business_id = event.business_id or resolve_business_id(session)
+    if business_id is None:
         return HandlerResult(EventStatus.IGNORED, "no business user exists yet")
-    event.user_id = user_id
+    event.business_id = business_id
 
     leadgen_id = str(event.payload["leadgen"]["leadgen_id"])
     # Network errors here raise, and the worker retries with backoff.
     lead_data = get_meta_graph().fetch_lead(leadgen_id)
-    capture = capture_lead_form(session, user_id, lead_data)
+    capture = capture_lead_form(session, business_id, lead_data)
     lead = capture.lead
 
     if not lead.contact_phone:

@@ -10,7 +10,9 @@ through a personal WhatsApp link, and each salesperson earns credits by fixed
 rules and has their own performance page. From Week 9 admins run the business
 settings, templates, message prices and alert routing from the dashboard, and
 repeated wrong passwords lock an account until it cools down or an admin
-unlocks it.
+unlocks it. Week 10 adds the Audit log page (who did what, in plain words, with
+filters, Excel export and a tamper-evident chain) and drills with several people
+acting at once; that completes Phase 2.
 
 ## Documents
 
@@ -23,8 +25,8 @@ unlocks it.
 | [docs/meta_setup.md](docs/meta_setup.md) | Meta/WhatsApp setup checklist, webhook settings, template and opt-in drafts, feedback to Meta |
 | [docs/docker.md](docs/docker.md) | Running it in Docker: first start, moving existing data, backups, Ollama, ngrok, troubleshooting |
 | [docs/demo_script.md](docs/demo_script.md) | Stakeholder demo: a simulated rehearsal and the live version |
-| [docs/limitations_and_next_phase.md](docs/limitations_and_next_phase.md) | Known limitations, measured figures, costs and the next-phase plan |
-| [docs/architecture.md](docs/architecture.md) | How the backend is organised (Phase 2): domain, repositories, services, permissions |
+| [docs/limitations_and_next_phase.md](docs/limitations_and_next_phase.md) | Known limitations, measured figures, costs, the Phase 2 close-out and the next-phase plan |
+| [docs/architecture.md](docs/architecture.md) | How the backend is organised (Phase 2): domain, repositories, services, permissions, concurrency, what stays function-style |
 | [docs/credit_policy.md](docs/credit_policy.md) | Lead ownership and the salesperson credit rules, with the research behind them (Week 8) |
 
 ## Repository layout

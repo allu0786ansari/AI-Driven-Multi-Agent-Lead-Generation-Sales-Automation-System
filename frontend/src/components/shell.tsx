@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, Bell, History, LogOut, MessagesSquare, Package, SlidersHorizontal, Trophy, UserRound, Users } from "lucide-react";
+import { BarChart3, Bell, History, LogOut, MessagesSquare, Package, ShieldCheck, SlidersHorizontal, Trophy, UserRound, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { api } from "../lib/api";
@@ -32,6 +32,7 @@ export const NAV: NavItem[] = [
   { to: "/products", label: "Products", icon: Package, permission: "catalog.view" },
   { to: "/settings", label: "Settings", icon: SlidersHorizontal, permission: "settings.view" },
   { to: "/team", label: "Team", icon: Users, permission: "team.manage" },
+  { to: "/audit", label: "Audit log", icon: ShieldCheck, permission: "audit.view" },
   { to: "/activity", label: "Activity", icon: History, permission: "system.view" },
 ];
 

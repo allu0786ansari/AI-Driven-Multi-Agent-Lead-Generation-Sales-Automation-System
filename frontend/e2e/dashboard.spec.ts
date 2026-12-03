@@ -446,6 +446,31 @@ test("week 9: business name, templates, prices, alerts, lockout and catalog file
   await dialog.getByRole("button", { name: "Cancel" }).click();
 });
 
+test("week 10: the audit log, filtered, checked and exported", async ({ page }) => {
+  await signIn(page);
+  const nav = page.getByRole("navigation", { name: "Main" }).first();
+  await nav.getByRole("link", { name: "Audit log" }).click();
+  await expect(page.getByTestId("chain-status")).toContainText(/Intact: \d+ entries checked/);
+  // Earlier tests added people and gave out a lead: find them in plain words.
+  await page.getByLabel("What").selectOption("team");
+  const entries = page.getByRole("list", { name: "Audit entries" });
+  await expect(entries.getByText(/added .+ as a salesperson/).first()).toBeVisible();
+  await page.getByLabel("What").selectOption("leads");
+  const given = entries.getByText(/gave .+'s lead to /).first();
+  await expect(given).toBeVisible();
+  await given.click();
+  await entries.getByRole("button", { name: /^Everything about / }).first().click();
+  await expect(page.getByText(/^About .+'s lead$/)).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/27-audit-log.png`, fullPage: true });
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export CSV" }).click()]);
+  expect(file.suggestedFilename()).toMatch(/^audit-log-\d{4}-\d{2}-\d{2}\.csv$/);
+  // A salesperson's lead history is one click from the Team page.
+  await nav.getByRole("link", { name: "Team" }).click();
+  await page.getByRole("link", { name: "History" }).nth(1).click();
+  await expect(page).toHaveURL(/\/audit\?target_id=/);
+  await expect(page.getByRole("list", { name: "Audit entries" }).locator("li").first()).toBeVisible();
+});
+
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 

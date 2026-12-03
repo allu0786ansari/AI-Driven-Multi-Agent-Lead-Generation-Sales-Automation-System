@@ -1,8 +1,28 @@
 TECHNICAL IMPLEMENTATION SPECIFICATION
 AI-Driven Multi-Agent Lead Generation & Sales Automation System
 ==================================================================
-Revision 11 - 4 December 2026 (Week 9 build - admin panel)
+Revision 12 - 4 December 2026 (Week 10 build - audit log, drills;
+Phase 2 complete)
 (Companion document to: project_proposal_ai_lead_gen_agent.txt)
+
+
+REVISION 12 NOTES (Week 10 build - see docs/DECISIONS.md D-054 to D-057)
+----------------------------------------------------------------
+- Section 3.2: GET /api/audit gains category, from_date, to_date and
+  target_id filters and plain-words entries (summary, label,
+  target_name, seq); new GET /api/audit/meta, /api/audit/export (CSV)
+  and /api/audit/verify. Locked database answers 503 + Retry-After.
+  Assigning or changing the status of a lead someone else just changed
+  answers 409.
+- Section 4.12: audit_log gains seq, prev_hash, entry_hash (migration
+  0010); SQLite triggers refuse delete, and update once sealed.
+- Section 1: AuditChain; analytics as query classes (Period,
+  LeadsInPeriod, Section subclasses); worker checkpoints before the
+  model call (D-055).
+- Section 5: Week 10 done; Phase 2 complete
+  (docs/limitations_and_next_phase.md).
+- Section 11: tamper-evident audit log; concurrency rules; permission
+  and isolation drills over every route.
 
 
 REVISION 11 NOTES (Week 9 build - see docs/DECISIONS.md D-049 to D-053)
@@ -248,6 +268,9 @@ Code design (Rev 9):   Layered: app/domain (roles, permissions, Principal,
                        audited business settings, one API for all);
                        MessagingChannel (WhatsApp, Instagram, Messenger);
                        AlertRouter; SignInGuard (D-049 - D-052).
+                       Rev 12: AuditChain (hash-chained audit log);
+                       analytics query classes; worker checkpoint
+                       before the model call (D-054 - D-056).
 Hosting (prototype):   One always-on machine running backend + Ollama.
                        Do not use free tiers that sleep when idle.
 Packaging (Rev 8):     Docker image (multi-stage: dashboard built with
@@ -414,6 +437,23 @@ Logging:               Structured JSON logs with a per-lead trace ID;
 
   GET  /api/audit?action=&actor_user_id=&before=&limit=   (Rev 9, audit.view)
       - Audit entries, newest first (Section 4.12)
+      - Rev 12 (D-054): also category (sign_in, team, settings, catalog,
+        leads, alerts, follow_ups), target_id, from_date, to_date
+        (YYYY-MM-DD in the business time zone, to_date inclusive). Each
+        entry adds seq, category, label, target_name and summary (plain
+        words, e.g. "Meena gave Kiran's lead to Ravi").
+  GET  /api/audit/meta                       (Rev 12, audit.view)
+      - Categories with labels, and the people who appear in the log
+  GET  /api/audit/export?<same filters>      (Rev 12, audit.view)
+      - CSV, up to 10,000 entries: time (UTC), number, who, what,
+        description, about, ip, entry hash
+  GET  /api/audit/verify                     (Rev 12, audit.view)
+      - Seals waiting entries, then checks the chain: {intact, checked,
+        unsealed, head_seq, head_hash, problems[]}
+  Concurrency (Rev 12, D-055): changing a lead's owner or status that
+  someone else changed since it was read answers 409; a salesperson
+  reaching their limit through a simultaneous assignment answers 409;
+  "database is locked" after 5 s answers 503 with Retry-After: 2.
 
   Team (Rev 10): members also have referral_code, max_open_leads (null =
   business default) and open_leads. PATCH accepts max_open_leads (null
@@ -923,6 +963,15 @@ BusinessScopedRepository, which applies the filter to every query.
   | unlocked), created_at. Not tied to a business (the email may not
   exist). Kept 30 days.
 
+4.19 audit_log chain (Rev 12, D-054, migration 0010)
+  audit_log gains seq (per business, 1, 2, 3 ...; null until sealed),
+  prev_hash and entry_hash (SHA-256 hex of prev_hash + "\n" + the
+  entry's canonical JSON: seq, audit_id, actor_user_id, actor, action,
+  target_type, target_id, detail, ip, created_at). Unique
+  (business_id, seq). Sealed by the worker in (created_at, audit_id)
+  order; the first entry follows 64 zeros. SQLite triggers refuse any
+  DELETE, and any UPDATE of a row whose seq is set.
+
 4.8 note (Rev 11): business_settings keys add "messaging", "templates",
   "rates", "alerts", "assignment" (Week 8); the business name stays on
   the businesses row.
@@ -1041,10 +1090,19 @@ Week 9 - Admin panel                                 (done, Rev 11)
     alerts; personal alert settings with a test; catalog import/export;
     sign-in lockout with admin unlock (D-049 - D-053)
   - MessagingChannel interface; typed SettingsSection store
-Week 10 - Audit log page and team analytics
-  - Audit page with filters; team lifecycle tests and permission drills
-    (per-salesperson first-reply time, leads, sales and win rate were
-    built in Week 8)
+Week 10 - Audit log page and team drills          (done, Rev 12)
+  - Audit log page: filters, plain words, CSV export, per-person and
+    per-lead history (D-054)
+  - Tamper-evident chain with a check on the page (D-054)
+  - Drills: every route as signed-out / salesperson / admin; two
+    businesses; simultaneous assignment, status change, takeover while
+    the model writes, retries, a busy database. Four problems found and
+    fixed (D-055, D-057)
+  - Analytics as query classes; review of what stays function-style
+    (D-056, docs/architecture.md)
+  (per-salesperson first-reply time, leads, sales and win rate were
+  built in Week 8)
+  Phase 2 is complete; see docs/limitations_and_next_phase.md.
 
 
 6. NOTES ON PRODUCTION MIGRATION (kept in sync with proposal Section 6)
@@ -1312,6 +1370,19 @@ Instagram / Facebook
   before anything else works. At least one active admin always remains.
 - Audit log (Rev 9, D-042): sign-ins (failed ones too, never the
   password), team changes, settings, catalog, erasures; append-only.
+- Audit log chain (Rev 12, D-054): entries are numbered and
+  hash-chained; deleting, changing or relinking one shows on the Audit
+  log page by entry number. Rewriting the chain from a point on, or
+  removing the newest entries, is caught only by comparing the latest
+  fingerprint with one kept elsewhere.
+- Concurrency (Rev 12, D-055): no database write lock is held while the
+  model writes a reply; owner and status changes are conditional (409 on
+  a lost race); capacity is counted inside the assigning transaction; a
+  reply decided before a takeover is not sent; capture is idempotent by
+  platform message ID; a busy database answers 503, not 500.
+- Drills (Rev 12, D-057): every API route is called signed-out (401),
+  as a salesperson (403 unless on an explicit list) and as an admin;
+  a second business sees 404 for everything of the first.
 - Sign-in lockout (Rev 11, D-052): 5 wrong passwords in a row lock an
   email for 15 minutes (1 hour from 10, a day from 15), unknown emails
   alike; 30 failures from one address in 15 minutes refuse it. While

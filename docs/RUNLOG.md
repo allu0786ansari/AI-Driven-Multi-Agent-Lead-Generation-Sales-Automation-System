@@ -1324,3 +1324,146 @@ until you save them in Settings. `backend\.env.example` says which ones.
 **Week 10 - audit log page and team checks.** The Activity page gets filters (who, what, when).
 Lifecycle tests run with several people working at once, plus permission drills. Analytics moves
 to query classes.
+
+---
+
+## Week 10 - Audit log page, tamper-evident chain, team drills; Phase 2 complete (2026-12-04) - branch `week-10`
+
+Phase 2 plan for this week: an Audit log page with filters, the audit log made tamper-evident,
+lifecycle and permission drills with several people acting at once, analytics as query classes, and
+the Phase 2 close-out. Decisions D-054 to D-057.
+
+### What was built
+
+| Area | Where | Notes |
+|---|---|---|
+| Audit log page | **Audit log** (admins), `/audit`; `app/api/audit.py`, `app/domain/audit.py` | Every entry in plain words ("owner@store.test gave Kiran's lead to Ravi - note: call today"), grouped by day. Filters: what (sign-ins, team, settings, products, leads, alerts, follow-ups), who, from/to dates, and everything about one lead or person. Click an entry for the IP address and the recorded details. **Show older** loads more |
+| History from Team | **Team** -> **History** on each person | Opens the Audit log about that person |
+| Export | Audit log -> **Export CSV** | The filtered entries (up to 10,000) for Excel, with each entry's number and hash |
+| Tamper-evident chain | `app/services/audit_chain.py`, migration `0010` | The worker numbers each new entry within seconds and links it to the previous one by a SHA-256 hash. The page checks the whole chain on every visit: "Intact: N entries checked" and a **fingerprint**, or which entry was deleted, changed or relinked. The database refuses to delete entries, or to change a numbered one |
+| Drills | `tests/test_drills_team.py` | Every route as signed-out, salesperson and admin; two businesses; two admins giving out one lead; simultaneous assignments at the limit; two people marking one sale; a takeover while the assistant writes; a failure after the checkpoint; a busy database |
+| Fixes the drills found | `app/worker/processor.py`, `app/db/checkpoint.py`, `app/services/assignment.py`, `app/leads/service.py`, `app/messaging/outbox.py` | See D-055. The important one: while the model was writing a reply, the dashboard could fail for everyone else (the database stayed locked) |
+| Analytics | `app/analytics/queries.py` | One class per part of the page; same numbers as before (D-056) |
+
+### Test results (sandbox)
+
+- **Backend:** `pytest` **514 passed** on Python 3.13 and 3.11 (496 from Week 9 + 18 new:
+  test_drills_team 10, test_audit_log 7, test_migration_0010 1). `ruff check` / `ruff format --check`
+  clean. `alembic check` clean; 0009 -> 0010 -> 0009 -> 0010 round trip.
+- **The drills, before the fixes:** four failed for real reasons:
+  - two admins giving out one lead both succeeded, and the owner history disagreed with the lead;
+  - two simultaneous assignments took a salesperson over their limit;
+  - one sale could be recorded twice;
+  - with the model holding the database, a dashboard request failed after 5 s with a server error.
+
+  After the fixes all pass.
+- **Mutation checks:** I broke each rule on purpose, and all **17** were caught by a test.
+  - **Drills (8):**
+    - the owner overwritten without checking;
+    - the limit not counted again;
+    - the status overwritten without checking;
+    - the model called holding the lock;
+    - the lead not read again after the model;
+    - the outbox sending into a takeover;
+    - capture not idempotent;
+    - a busy database as a server error.
+  - **Audit (9):**
+    - the hash ignoring the details;
+    - missing entries not noticed;
+    - the previous hash not compared;
+    - entries sealed out of order;
+    - no delete trigger;
+    - the category filter ignored;
+    - the date filter off by a day;
+    - an assignment described wrongly;
+    - the export ignoring the filters.
+
+  "Previous hash not compared" survived at first. I added a test that relinks one entry, and now
+  it is caught.
+- **Analytics refactor:** the new classes return the same numbers as the old functions on three real
+  databases for 1, 7, 30 and 90 days. Only the cost note's wording changed, on purpose.
+- **Dashboard:** typecheck clean, **62 unit tests passed** (59 + 3). Build: 462 kB JavaScript (138 kB
+  gzipped).
+- **Browser tests:** **14 passed** on a fresh database (13 + the Week 10 flow):
+  1. Open the Audit log: "Intact".
+  2. Filter to team changes, then lead changes.
+  3. Open "gave ... lead to ...", then "Everything about" that lead.
+  4. Export the CSV.
+  5. From Team, open a salesperson's History.
+
+  The Audit log and Team pages were checked at phone width: no sideways scrolling.
+- **Real upgrade:** the database the **Week 9 code** made in last week's browser run, upgraded to
+  0010 with `foreign_key_check` and `integrity_check` clean. Then, with the Week 10 server:
+  - the worker numbered the 46 older entries;
+  - the chain is intact (47 checked);
+  - the entries read in plain words ("owner@store.test unlocked Dev");
+  - Analytics works.
+- **Found and fixed while building:** the first version of the outbox rule would also have dropped
+  the assistant's own "a colleague will reply" message. It now drops only messages decided before a
+  person took over. A test covers it.
+
+### Run it on Windows
+
+**Back up first** (the database structure changes):
+```powershell
+docker compose exec app python -m scripts.backup now     # Docker
+python -m scripts.backup now                             # without Docker (backend folder, venv active)
+```
+
+**Option A - Docker**
+```powershell
+git checkout main
+git pull                                  # after merging the Week 10 PR (or: git checkout week-10)
+docker compose up -d --build
+docker compose logs app                   # [bootstrap] database is up to date
+```
+
+**Option B - without Docker**
+```powershell
+cd backend
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python -m alembic upgrade head            # Running upgrade 0009 -> 0010, tamper-evident audit log ...
+python -m pytest                          # 514 passed
+cd ..\frontend
+npm ci
+npm test                                  # 62 passed
+npm run build
+cd ..\backend
+python -m uvicorn app.main:app --reload
+```
+Nothing new is needed in `.env`.
+
+### Try it
+
+1. **Audit log** (left menu, admins). Within a few seconds of starting, the top says **Intact** with
+   the number of entries checked. Older entries were numbered when the server first started after the
+   upgrade.
+2. **Note the fingerprint.** Write down the latest entry number and the fingerprint shown at the top
+   (point at it to see it in full) and keep them outside the server, for example in an email to
+   yourself, once a month. To check later, export the CSV: that entry number's "entry hash" must
+   still be the fingerprint you wrote down. If not, the log was rewritten.
+3. **Filters.** What -> **Leads**, then click an entry and **Everything about** that lead. Try a date
+   range.
+4. **Team -> History** on a salesperson: everything done to their account.
+5. **Export CSV** opens in Excel with the filtered entries.
+6. **Two people at once** (optional). Open the same unassigned lead in two browsers as two admins and
+   give it to different people. The second one is told "Someone else changed this lead's owner just
+   now". Reload to see who has it.
+
+### Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| New entries show "new" instead of a number | Normal for a few seconds; the worker numbers them. If it stays, check the server log for the worker |
+| Audit log says an entry was changed or is missing | Someone edited the database file directly. Compare with the last backup (`scripts.backup list`) and the fingerprint you noted. The log still shows everything else |
+| "The server is busy for a moment" | The database was busy for over 5 s (for example a backup on a slow disk). Try again; if frequent, see the server log |
+| "Someone else changed this lead's owner/status just now" | Another person changed it first. Reload the lead |
+
+### Your actions this week
+- After upgrading, open the Audit log once and note the fingerprint.
+- Decide what comes next from the Phase 2 close-out in docs/limitations_and_next_phase.md.
+
+### Next
+**Phase 2 is complete.** The proposed next phase (going live with Meta, the model choice, hosting,
+and more than one shop) is in docs/limitations_and_next_phase.md.

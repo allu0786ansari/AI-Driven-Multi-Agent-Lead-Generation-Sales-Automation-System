@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { Check, Copy, KeyRound, Plus, UserRound } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useToast } from "../components/toasts";
@@ -207,6 +208,9 @@ function MemberRow({ m, onCredentials }: { m: Member; onCredentials: (c: Credent
           {m.is_you && <span className="rounded bg-sheet-2 px-1.5 text-xs font-medium text-ink-2">You</span>}
         </div>
         {m.name && <div className="text-xs text-ink-3">{m.email}</div>}
+        <Link to={`/audit?target_id=${m.user_id}`} className="text-xs text-ink-3 underline hover:text-ink">
+          History
+        </Link>
         {m.role === "salesperson" && m.is_active && <LimitEditor m={m} />}
         {m.role === "salesperson" && m.referral_code && (
           <div className="text-xs text-ink-3">

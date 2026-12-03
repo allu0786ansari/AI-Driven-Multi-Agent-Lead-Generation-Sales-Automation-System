@@ -14,7 +14,7 @@ Rules enforced here and nowhere else:
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.alerts.notify import notify
@@ -115,7 +115,17 @@ class AssignmentService:
             if problem:
                 raise Conflict(problem)
         reason = AssignReason.MANUAL if lead.assigned_user_id is None else AssignReason.REASSIGN
-        return self._change(lead, target, reason, note)
+        self._change(lead, target, reason, note)
+        if lead.status not in CLOSED_STATUSES:
+            # Counted again after the write, in the same transaction: two admins giving leads to
+            # the same person at the same moment can't both use their last free place (D-055).
+            mine = next((a for a in self._assignees() if a.user_id == target.user_id), None)
+            if mine is not None and mine.open_leads > mine.limit:
+                raise Conflict(
+                    f"{target.name or target.email} was given another lead at the same moment and is now "
+                    "at their limit. Reload and choose someone else."
+                )
+        return lead
 
     def _change(self, lead: Lead, target: User | None, reason: AssignReason, note: str) -> Lead:
         previous = self._session.get(User, lead.assigned_user_id) if lead.assigned_user_id else None
@@ -140,10 +150,23 @@ def apply_assignment(
     actor: Principal,
     note: str = "",
 ) -> LeadAssignment:
-    """The one place a lead's owner changes. Callers have already checked the rules."""
+    """The one place a lead's owner changes. Callers have already checked the rules.
+
+    The owner is changed only if it is still the one the caller saw (optimistic concurrency,
+    D-055): if someone else changed it in the meantime, nothing is written and Conflict is raised.
+    """
     previous_id = lead.assigned_user_id
     previous = session.get(User, previous_id) if previous_id else None
     now = utcnow()
+    still = Lead.assigned_user_id.is_(None) if previous_id is None else Lead.assigned_user_id == previous_id
+    changed = session.execute(
+        update(Lead)
+        .where(Lead.lead_id == lead.lead_id, still)
+        .values(assigned_user_id=target.user_id if target else None, assigned_at=now if target else None)
+        .execution_options(synchronize_session=False)
+    ).rowcount
+    if changed != 1:
+        raise Conflict("Someone else changed this lead's owner just now. Reload to see who has it.")
     row = LeadAssignment(
         assignment_id=new_id(),
         business_id=lead.business_id,

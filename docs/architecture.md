@@ -1,4 +1,4 @@
-# Architecture: how the backend code is organised (Phase 2, from Week 7; Week 8 leads; Week 9 settings and channels)
+# Architecture: how the backend code is organised (Phase 2, Weeks 7-10)
 
 Weeks 1-6 grew one module per feature (`app/leads/service.py`, `app/nurture/agent.py`, ...),
 mostly as functions. Phase 2 moves the backend, week by week, to a layered design with
@@ -37,6 +37,7 @@ change while code moves: the full test suite must pass after every step (decisio
 | `referral` functions (Week 8) | Own-link codes: make one, find it in a message, remove it, build the `wa.me` link. |
 | `BusinessProfile`, `MessagingSettings`, `RateCard`, `TemplateList`, `AlertRouting` (Week 9) | What a valid business setting is, with defaults taken from `.env` (`from_env`). |
 | `LockoutPolicy` (Week 9) | When failed sign-ins lock an email or an address, and for how long. |
+| `audit.describe`, `CATEGORIES`, `LABELS` (Week 10) | Each audit entry in plain words ("Meena gave Kiran's lead to Ravi"), and the groups the Audit log page filters by. |
 
 **Repositories** (`app/repositories/`): data access, one class per table.
 
@@ -68,6 +69,7 @@ change while code moves: the full test suite must pass after every step (decisio
 | `SettingsSection[T]` / `SettingsRegistry` (Week 9) | Every business setting: load (always valid), save (permission, validation, the section's own `check()`, `after_save()`, audit of changed fields). Subclasses add rules (`ContentLinksSection`, `NurtureSection`) or store elsewhere (`BusinessProfileSection` on the `businesses` row). The API builds GET/PUT for each registered section. |
 | `AlertRouter` / `AlertPreferenceService` (Week 9) | Who gets each alert by email / Telegram (owner, admins, shop address, each person's choices, no duplicates); a person's own alert settings and test button. |
 | `SignInGuard` (Week 9) | Applies `LockoutPolicy` to the sign-in attempts; used by `AuthService` and `TeamService` (unlock, reset). |
+| `AuditChain` (Week 10) | Numbers and hashes new audit entries in order (`seal`, run by the worker) and checks the whole chain (`verify`): a missing, changed or relinked entry is reported by number (D-054). |
 
 **API** (`app/api/`, `app/auth/`): routes stay thin. Every `/api` route declares a permission:
 
@@ -79,6 +81,10 @@ def create_product(body: ProductIn, me: CurrentPrincipal, db: Db) -> ProductOut:
 `tests/test_team.py::test_every_dashboard_route_checks_a_permission` gives the salesperson
 role no permissions at all and calls every operation in the API schema. Anything that does
 not answer 403 fails the test, so a new route cannot be left open by accident.
+
+Week 10 adds `tests/test_drills_team.py` (D-057): every route as signed-out (401), as a real
+salesperson (403 except an explicit list) and as an admin (no 401/403/500), and a second business
+that must see 404 for everything of the first one.
 
 ## The four OOP ideas, where to see them
 
@@ -98,6 +104,49 @@ rules every channel shares and calls `channel.plan()`; the outbox calls `channel
 page lists `channel.reply_option()` for each channel the customer can be reached on. A new channel is
 one subclass and one registry entry.
 
+## Analytics (Week 10)
+
+`app/analytics/queries.py`: `Period` (the last N days in the business time zone) and `LeadsInPeriod`
+(the period's leads and messages, loaded once and shared). Each part of the Analytics page is a
+`Section` subclass with one `run()`: `LeadVolume`, `DailyLeads`, `Funnel`, `FirstResponse`, `Handoffs`,
+`FollowUps`, `HotLabelFeedback`, `MessagingCosts`. `SummaryReport` and `CostReport` put the sections
+together; `app/analytics/service.py` keeps the two functions the API calls. A new number on the page is
+a new `Section` (D-056).
+
+## Transactions and concurrency (Week 10)
+
+SQLite allows one writer at a time. The rules that keep the dashboard responsive and correct when
+people and the worker act at once (D-055):
+
+- **No write lock during slow work.** The worker saves an incoming message, then calls
+  `checkpoint(session)` (`app/db/checkpoint.py`) before the model call, so no lock is held while the
+  model thinks. Checkpoints only commit inside the worker (`checkpoints_allowed()`); elsewhere they do
+  nothing, so a request stays one transaction.
+- **Idempotent capture.** A retried event finds its message by the platform's message ID and goes on
+  from there; nothing is stored or sent twice.
+- **Read again after waiting.** After the model answers, the lead is read again; if a person took over
+  meanwhile, nothing is sent. The outbox drops automatic messages decided before a takeover.
+- **Conditional updates.** A lead's owner and status change only if they are still what the person
+  saw (`UPDATE ... WHERE owner = :seen`); otherwise 409 Conflict. A salesperson's limit is counted
+  again inside the transaction that gives them the lead.
+- **Busy is not an error.** "database is locked" after the 5 s wait becomes 503 with `Retry-After`.
+
+## Still function-style, on purpose (review, Week 10)
+
+| Module | Why it stays as functions |
+|---|---|
+| `app/agents/*` (capture, engage, comments, responder, consent, guardrails) | Pipelines: one incoming event in, one decision out, no state between calls. Their collaborators (channels, model client, settings, alert router) are already objects. |
+| `app/handlers/*` and `app/router/dispatcher.py` | A registry from event type to handler function (`@register`): already the shape a strategy table would have, without the classes. |
+| `app/qualify/*` | Pure scoring and slot extraction from text; tested as functions with tables of examples. |
+| `app/nurture/agent.py` | A scheduled pipeline over due leads; the rules it applies are settings sections. |
+| `app/rag/*` | Index and retrieve steps; the embedding model is behind `EmbeddingClient`. |
+| `app/messaging/outbox.py` | One worker step: claim, send through the message's `MessagingChannel`, record. |
+| `app/alerts/*`, `app/sheets/mirror.py`, `app/backup.py`, `app/meta_feedback.py` | Small jobs run by the worker or by hand, each with one entry point. |
+| `app/leads/service.py` | The lead's own actions (status, notes, replies). They are thin and call the services that hold the rules (assignment, credit, notifications); a `LeadService` class would wrap them without adding a rule. |
+
+Turning these into classes would add names, not structure. They move if a feature needs several
+interchangeable versions of one of them (for example a second nurture strategy).
+
 ## What moves when
 
 | Week | Moved to the layered design |
@@ -105,6 +154,6 @@ one subclass and one registry entry.
 | 7 | Accounts, sign-in, team, audit, permissions on every route |
 | 8 (done) | Lead access through `LeadRepository`; ownership (`AssignmentService`), credits (`CreditRule` classes, `CreditService`), performance and alerts as services; lead activity takes the `Principal`. `app/leads/service.py` keeps the lead's own actions (status, notes, replies) and calls these services |
 | 9 (done) | Messaging channels behind `MessagingChannel`; business settings as typed `SettingsSection`s with one API; alert routing and sign-in lockout as services |
-| 10 | Analytics as query classes; review of what is still function-style |
+| 10 (done) | Analytics as query classes; audit chain as `AuditChain`; concurrency rules; review of what is still function-style (above) |
 
 Older modules keep working while this happens; they move when a week's feature touches them.

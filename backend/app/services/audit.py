@@ -46,10 +46,14 @@ class AuditService:
         *,
         action: str | None = None,
         actor_user_id: str | None = None,
+        target_id: str | None = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
         before: datetime | None = None,
         limit: int = 50,
     ) -> list[AuditEvent]:
         self._principal.require(Permission.AUDIT_VIEW)
         return self._repo.latest(
-            action=action, actor_user_id=actor_user_id, before=before, limit=min(limit, 200)
-        )
+            action=action, actor_user_id=actor_user_id, target_id=target_id,
+            since=since, until=until, before=before, limit=min(limit, 10_000),
+        )  # fmt: skip

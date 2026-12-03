@@ -1,4 +1,4 @@
-"""Analytics for the dashboard (spec 3.2). Definitions: app/analytics/service.py."""
+"""Analytics for the dashboard (spec 3.2). Definitions and query classes: app/analytics/queries.py."""
 
 from __future__ import annotations
 

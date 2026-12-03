@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { Notification } from "../lib/types";
 import { Account } from "./Account";
+import { Audit, type AuditEntry } from "./Audit";
 import { deliveryText } from "./Alerts";
 import { Products } from "./Products";
 import { Settings } from "./Settings";
@@ -179,5 +180,66 @@ describe("Products: import a catalog file", () => {
     wrap(<Products />);
     expect(await screen.findByRole("button", { name: "Export" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
+  });
+});
+
+describe("Audit log (Week 10)", () => {
+  const entry = (over: Partial<AuditEntry>): AuditEntry => ({
+    audit_id: "a1", created_at: new Date().toISOString(), actor: "owner@shop.in", actor_user_id: "u-admin",
+    action: "lead.assigned", target_type: "lead", target_id: "L1", detail: { to: "Ravi" }, ip: "1.2.3.4",
+    seq: 12, category: "leads", label: "Lead given out", target_name: "Kiran's lead",
+    summary: "owner@shop.in gave Kiran's lead to Ravi", ...over,
+  }); // prettier-ignore
+  const meta = { categories: [{ key: "leads", label: "Leads" }, { key: "sign_in", label: "Sign-ins" }], actions: [], people: [{ user_id: "u-ravi", name: "Ravi" }] };
+  const intact = { intact: true, checked: 12, unsealed: 0, head_seq: 12, head_hash: "ab".repeat(32), problem: null, problem_seq: null, problem_audit_id: null };
+
+  it("shows entries in plain words and filters them", async () => {
+    const user = userEvent.setup();
+    const calls = serve({
+      "GET /api/auth/me": person("admin"),
+      "GET /api/audit/meta": meta,
+      "GET /api/audit/verify": intact,
+      "GET /api/audit?": [entry({})],
+    });
+    wrapAt("/audit", "/audit", <Audit />);
+    expect(await screen.findByText("owner@shop.in gave Kiran's lead to Ravi")).toBeInTheDocument();
+    expect(screen.getByTestId("chain-status")).toHaveTextContent("Intact: 12 entries checked, latest #12.");
+    await user.selectOptions(screen.getByLabelText("What"), "sign_in");
+    await waitFor(() => expect(calls.some((c) => c.url.includes("category=sign_in"))).toBe(true));
+    await user.selectOptions(screen.getByLabelText("Who"), "u-ravi");
+    await waitFor(() => expect(calls.some((c) => c.url.includes("actor_user_id=u-ravi"))).toBe(true));
+    await user.click(screen.getByText("owner@shop.in gave Kiran's lead to Ravi"));
+    await user.click(screen.getByRole("button", { name: "Everything about Kiran's lead" }));
+    await waitFor(() => expect(calls.some((c) => c.url.includes("target_id=L1"))).toBe(true));
+    expect(await screen.findByText("About Kiran's lead")).toBeInTheDocument();
+  });
+
+  it("warns loudly when the chain is broken", async () => {
+    serve({
+      "GET /api/auth/me": person("admin"),
+      "GET /api/audit/meta": meta,
+      "GET /api/audit/verify": { ...intact, intact: false, checked: 6, problem: "Entry #7 was changed after it was recorded.", problem_seq: 7, problem_audit_id: "a7" },
+      "GET /api/audit?": [entry({ audit_id: "a7", seq: 7 })],
+    });
+    wrapAt("/audit", "/audit", <Audit />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The audit log was changed outside the dashboard");
+    expect(alert).toHaveTextContent("Entry #7 was changed after it was recorded. Entries before that (6) are intact.");
+  });
+
+  it("pages back with Show older", async () => {
+    const user = userEvent.setup();
+    const page1 = Array.from({ length: 50 }, (_, i) => entry({ audit_id: `p${i}`, summary: `entry ${i}`, created_at: new Date(Date.now() - i * 1000).toISOString() }));
+    const calls = serve({
+      "GET /api/auth/me": person("admin"),
+      "GET /api/audit/meta": meta,
+      "GET /api/audit/verify": intact,
+      "GET /api/audit?limit=50&before=": [entry({ audit_id: "old", summary: "the oldest one" })],
+      "GET /api/audit?": page1,
+    });
+    wrapAt("/audit", "/audit", <Audit />);
+    await user.click(await screen.findByRole("button", { name: "Show older" }));
+    expect(await screen.findByText("the oldest one")).toBeInTheDocument();
+    expect(calls.some((c) => c.url.includes(`before=${encodeURIComponent(page1[49].created_at)}`))).toBe(true);
   });
 });

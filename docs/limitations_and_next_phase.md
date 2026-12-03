@@ -1,9 +1,51 @@
-# Known limitations, measured figures and the next phase (Week 6)
+# Known limitations, measured figures and the next phase (Week 6; Phase 2 close-out, Week 10)
 
-Where the prototype stands at the end of the six-week build. Decisions behind each point are in
+Where the prototype stood at the end of the six-week build, and (next section) where it stands at
+the end of Phase 2. Decisions behind each point are in
 docs/DECISIONS.md. Weekly test results are in docs/RUNLOG.md.
 
-## What was built against the proposal
+## Phase 2 close-out (Weeks 7-10)
+
+Phase 2 made the prototype a tool for one business with a sales team. All of it is built and tested.
+
+| Phase 2 plan | Status |
+|---|---|
+| Team accounts: Admin and Salesperson, temporary passwords, instant sign-out, audit | Done, Week 7 (D-041 - D-044) |
+| One owner per lead, admins give out leads within each salesperson's limit, personal WhatsApp link / QR | Done, Week 8 (D-045) |
+| Credits by fixed rules, per-salesperson performance and the team view | Done, Week 8 (D-046 - D-048, credit_policy.md) |
+| Admin panel: business, replies, templates, prices, alert routing, catalog files, sign-in lockout | Done, Week 9 (D-049 - D-053) |
+| Audit log page (filters, plain words, export) and a tamper-evident chain | Done, Week 10 (D-054) |
+| Drills with several people at once; permission and isolation over every route | Done, Week 10 (D-055, D-057) |
+| Code organised in layers and classes as features moved | Done, Weeks 7-10 (architecture.md; D-056 lists what stays function-style and why) |
+
+**Measured at the end of Phase 2 (sandbox, test mode):**
+
+| What | Figure |
+|---|---|
+| Automated tests | backend 514 (Python 3.11 and 3.13), dashboard 62 unit + 14 browser |
+| Rules broken on purpose to check the tests (Weeks 8-10) | every one caught (20 in Week 9, 17 in Week 10) |
+| Database upgrades | each week's real database upgraded to the next week's code, integrity checks clean (Weeks 7-10, migrations 0007 to 0010) |
+| Dashboard JavaScript | 462 kB (138 kB gzipped) |
+
+**Phase 2 limits, in addition to those below:**
+
+- **Simultaneous changes are refused, not merged.** If two people change the same lead's owner or
+  status at once, the second is told to reload. That is deliberate (D-055); there is no live
+  "someone is editing" indicator.
+- **The audit chain proves changes, not the newest entries.** Deleting the most recent entries, or
+  rewriting the chain from some point on, is caught only by comparing the fingerprint with one kept
+  elsewhere (RUNLOG Week 10, Try it). Sending the fingerprint off the machine automatically (by email
+  each week, say) is a small next step.
+- **SQLite keeps one writer at a time.** With the Week 10 fixes, the model no longer blocks the
+  dashboard, and a busy moment answers "try again" rather than an error. A team of about 10 people
+  on one shop is comfortable; beyond that, or with several shops, move to Postgres (below).
+- **Credits are points, not money.** Turning them into pay or commission is a business decision
+  outside the system. The statement per salesperson is on their performance page; there is no
+  payroll export yet.
+- **Not tried with a real team yet.** The drills simulate people acting at once; the first weeks
+  with your salespeople are the real check. Watch the Audit log and Performance pages.
+
+## What was built against the proposal (six-week prototype)
 
 | Proposal phase | Status |
 |---|---|
@@ -47,7 +89,8 @@ The webhooks, worker, follow-ups, mirror and backups all run inside one process 
 file. This is plenty for one shop: in the demo, replies went out within 1.1 s at the 95th
 percentile. But it cannot run on two servers at once, and it serves one business per
 installation. A second shop means a second installation (its own `.env`, database and Meta app
-settings).
+settings). Phase 2 put a business on every row and tested that two businesses can't see each
+other's data (D-057), so this is now a hosting and Meta-connection question, not a rewrite.
 
 **Backups are on the same machine.**
 The daily backups (14 kept) sit next to the database, so a dead disk takes both. Copy
@@ -119,7 +162,12 @@ Other costs:
   static domain; check their current plans.
 - Ad spend, which is not part of this system.
 
-## Next phase (proposed order)
+## Next phase (proposed order, updated at the end of Phase 2)
+
+Phase 2 did not change this order: going live with Meta and choosing the model are still first,
+because both need your accounts and your hardware. Two small items join step 4: send the audit
+fingerprint off the machine every week, and keep a copy of the backups off it too.
+
 
 1. **Go live in a controlled way** (2-3 weeks, your side and mine). Approve the templates, then
    switch `META_API_MODE=live` with a small ad budget. Watch Alerts -> "Not delivered", Analytics
@@ -135,7 +183,8 @@ Other costs:
 5. **When volume or a second business needs it:**
    - Postgres (with pgvector) instead of SQLite. The code already uses SQLAlchemy and Alembic.
    - The worker as its own process, so the web server and sending can scale apart.
-   - Several businesses per installation: business ID on every table, per-business Meta tokens.
-   - Roles for owner and salesperson, and lead assignment.
+   - Several businesses per installation: per-business Meta tokens and the Connections page (spec
+     Section 8). The business ID on every table and the isolation tests are already in place.
+   - (Done in Phase 2: roles for owner and salesperson, lead assignment.)
 6. **Nice to have:** voice-note transcription (Whisper), photos of a product matched to the
    catalog, a payment link in the chat, Google Sheets as a two-way catalog source.

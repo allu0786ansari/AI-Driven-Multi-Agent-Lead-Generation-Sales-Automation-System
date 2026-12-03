@@ -18,7 +18,7 @@ from app.alerts import notify as notify_mod
 from app.alerts.notify import deliver_notifications, notify
 from app.alerts.senders import AlertSendError, EmailAlertSender, FakeAlertSender, TelegramAlertSender
 from app.db.enums import NotificationKind
-from app.db.models import Lead, Notification
+from app.db.models import Lead, Notification, NotificationDelivery
 from app.db.session import session_scope
 from app.integrations.errors import ExternalAPIError
 from app.sheets import mirror
@@ -69,17 +69,25 @@ def test_log_mode_marks_logged(user) -> None:  # noqa: ANN001
 
 
 def test_live_mode_sends_to_all_channels_and_retries_failures(user, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
+    """An unowned lead's alert goes to the admin (email) and the shop's Telegram; each is retried on its own."""
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "alerts_mode", "live")
+    monkeypatch.setattr(get_settings(), "telegram_chat_id", "42")
     email, telegram = FakeAlertSender("email"), FakeAlertSender("telegram", fail=True)
-    monkeypatch.setattr(notify_mod, "get_alert_senders", lambda: (email, telegram))
+    monkeypatch.setattr(notify_mod, "get_alert_senders", lambda: {"email": email, "telegram": telegram})
+    monkeypatch.setattr("app.services.alert_routing.channels_available", lambda: ("email", "telegram"))
     _notify(_lead(user.business_id))
     assert deliver_notifications() == {"queued": 1}  # telegram failed -> retry later
     [n] = _notes()
     assert n.channels_sent == ["email"] and "telegram" in n.error
     telegram.fail = False
     with session_scope() as s:
+        for d in s.scalars(select(NotificationDelivery)):
+            d.next_attempt_at = n.created_at
         s.get(Notification, n.notification_id).next_attempt_at = n.created_at
     assert deliver_notifications() == {"sent": 1}
-    assert len(email.sent) == 1 and len(telegram.sent) == 1  # email not sent twice
+    assert [a for a, _, _ in email.sent] == [user.email] and [a for a, _, _ in telegram.sent] == ["42"]
 
 
 def test_telegram_sender_request() -> None:
@@ -90,19 +98,18 @@ def test_telegram_sender_request() -> None:
         seen["body"] = json.loads(request.content)
         return httpx.Response(200, json={"ok": True})
 
-    TelegramAlertSender("https://tg.test", "TOKEN", "42", transport=httpx.MockTransport(handler)).send(
-        "T", "B"
+    TelegramAlertSender("https://tg.test", "TOKEN", transport=httpx.MockTransport(handler)).send(
+        "42", "T", "B"
     )
     assert seen["url"] == "https://tg.test/botTOKEN/sendMessage"
     assert seen["body"]["chat_id"] == "42" and seen["body"]["text"] == "T\n\nB"
     bad = TelegramAlertSender(
         "https://tg.test",
         "T",
-        "1",
         transport=httpx.MockTransport(lambda r: httpx.Response(401, json={"ok": False})),
     )
     with pytest.raises(AlertSendError):
-        bad.send("T", "B")
+        bad.send("1", "T", "B")
 
 
 def test_email_sender(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -128,7 +135,7 @@ def test_email_sender(monkeypatch: pytest.MonkeyPatch) -> None:
             sent["msg"] = msg
 
     monkeypatch.setattr("app.alerts.senders.smtplib.SMTP", FakeSMTP)
-    EmailAlertSender("smtp.test", 587, "me@x.com", "pw", True, "", "boss@x.com").send("Hot lead", "Body")
+    EmailAlertSender("smtp.test", 587, "me@x.com", "pw", True, "").send("boss@x.com", "Hot lead", "Body")
     assert sent["server"] == ("smtp.test", 587) and sent["tls"] and sent["login"] == "me@x.com"
     assert sent["msg"]["To"] == "boss@x.com" and sent["msg"]["Subject"] == "Hot lead"
 

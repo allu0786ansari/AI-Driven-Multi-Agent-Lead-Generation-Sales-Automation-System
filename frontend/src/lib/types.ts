@@ -219,6 +219,8 @@ export interface Notification {
   created_at: string;
   sent_at: string | null;
   read_at: string | null;
+  /** Week 9: who got it by email / Telegram (names only). */
+  sent_to?: { to: string; channel: string; status: string; error: string | null }[];
 }
 
 export interface Product {
@@ -242,6 +244,71 @@ export interface Template {
   status: string;
   body: string | null;
   param_count: number;
+  used_for?: string[]; // Week 9
+}
+
+export interface TemplatesResponse {
+  source: "meta" | "settings";
+  templates: Template[];
+  error: string | null;
+  problems?: string[];
+}
+
+// ---------------------------------------------------------------- Week 9: admin settings
+
+export type AlertKind = "hot_lead" | "handoff" | "customer_replied" | "message_failed" | "lead_assigned";
+
+export interface BusinessProfileSettings {
+  business_name: string;
+  product_category: string;
+}
+
+export interface MessagingSettings {
+  reply_max_words: number;
+  template_language: string;
+  lead_form_template: string;
+  lead_form_optin_field: string;
+  lead_form_product_field: string;
+  lead_form_optin_wording: string;
+  comment_public_reply: boolean;
+  comment_public_reply_text: string;
+  comment_hide_spam: boolean;
+}
+
+export interface RateCard {
+  marketing: string;
+  utility: string;
+  service: string;
+  currency: "INR";
+  note: string;
+}
+
+export interface TemplateListSettings {
+  templates: { name: string; language: string; category: "marketing" | "utility"; body: string }[];
+}
+
+export interface AlertRoutingSettings {
+  admins_copy: AlertKind[];
+  shop_address: "all" | "unowned" | "off";
+}
+
+export interface AlertPrefs {
+  email_on: boolean;
+  telegram_chat_id: string;
+  kinds: AlertKind[];
+  email: string;
+  mode: "log" | "live";
+  channels: string[];
+}
+
+export interface ImportResult {
+  ok: boolean;
+  applied: boolean;
+  created: number;
+  updated: number;
+  unchanged: number;
+  errors: number;
+  rows: { row: number; sku: string; action: "create" | "update" | "unchanged" | "error"; changes: string[]; errors: string[] }[];
 }
 
 export interface SendResult {

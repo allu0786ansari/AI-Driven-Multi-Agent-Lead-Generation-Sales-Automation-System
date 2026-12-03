@@ -40,3 +40,13 @@ class RuleViolation(DomainError):
 
 class AuthenticationFailed(DomainError):
     status_code = 401
+
+
+class TooManyAttempts(DomainError):
+    """Locked out for now (Week 9: repeated failed sign-ins). `retry_after` in seconds."""
+
+    status_code = 429
+
+    def __init__(self, message: str, retry_after: int) -> None:
+        super().__init__(message)
+        self.retry_after = max(1, retry_after)

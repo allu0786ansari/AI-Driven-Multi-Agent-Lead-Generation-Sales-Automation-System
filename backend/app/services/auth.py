@@ -11,12 +11,15 @@ from sqlalchemy.orm import Session
 from app.auth.security import create_access_token, decode_access_token, hash_password, verify_password
 from app.config import get_settings
 from app.db.base import utcnow
+from app.db.enums import SignInOutcome
 from app.db.models import User
 from app.domain.audit import AuditAction
-from app.domain.errors import AuthenticationFailed, RuleViolation
+from app.domain.errors import AuthenticationFailed, RuleViolation, TooManyAttempts
 from app.domain.principal import Principal
+from app.domain.sign_in import POLICY, minutes_text
 from app.repositories.users import UserRepository
 from app.services.audit import AuditService
+from app.services.sign_in_guard import SignInGuard
 
 _BAD_LOGIN = "Incorrect email or password"
 _BAD_TOKEN = "Invalid or expired token"
@@ -79,21 +82,45 @@ class AuthService:
     # ----------------------------------------------------------------- sign in
 
     def sign_in(self, email: str, password: str) -> SignedIn:
+        """Check the password, unless repeated failures locked this email or address (D-052)."""
+        guard = SignInGuard(self._session)
+        ip = self._ip or ""
+        now = utcnow()
+        lock = guard.state(email, ip, now)
+        if lock.locked_until is not None:
+            guard.record(email, ip, SignInOutcome.REFUSED, now)
+            self._session.commit()
+            wait = minutes_text(lock.locked_until, now)
+            raise TooManyAttempts(
+                f"Too many failed sign-ins. Try again in {wait}, or ask an admin to unlock your account.",
+                int((lock.locked_until - now).total_seconds()),
+            )
+
         user = UserRepository.find_for_login(self._session, email)
         if user is None or not user.is_active or not user.business.is_active:
             # Still run a hash check so the response time does not reveal whether the email exists.
             verify_password(password, _dummy_hash())
             if user is not None:
                 self._audit(user, AuditAction.LOGIN_FAILED, reason="deactivated")
-            return self._fail()
+            return self._fail(guard, email, ip, user)
         if not verify_password(password, user.password_hash):
             self._audit(user, AuditAction.LOGIN_FAILED, reason="wrong password")
-            return self._fail()
-        user.last_login_at = utcnow()
+            return self._fail(guard, email, ip, user)
+        guard.record(email, ip, SignInOutcome.SUCCESS, now)
+        user.last_login_at = now
         self._audit(user, AuditAction.LOGIN)
         return self.issue_token(user)
 
-    def _fail(self) -> SignedIn:
+    def _fail(self, guard: SignInGuard, email: str, ip: str, user: User | None) -> SignedIn:
+        guard.record(email, ip, SignInOutcome.FAILURE)
+        after = guard.state(email)
+        if user is not None and POLICY.starts_lock(after.failures_in_a_row):
+            self._audit(
+                user,
+                AuditAction.LOGIN_LOCKED,
+                failures=str(after.failures_in_a_row),
+                until=after.locked_until.isoformat() if after.locked_until else "",
+            )
         self._session.commit()  # keep the failed-login record even though the request fails
         raise AuthenticationFailed(_BAD_LOGIN)
 

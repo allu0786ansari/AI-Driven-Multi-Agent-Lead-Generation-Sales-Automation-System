@@ -128,6 +128,12 @@ ADMIN_ONLY = [
     ("get", "/api/leads-assignees", None),
     ("get", "/api/performance/team", None),
     ("get", "/api/performance/users/someone", None),
+    # Week 9
+    ("get", "/api/settings", None),
+    ("get", "/api/settings/business", None),
+    ("put", "/api/settings/rates", {}),
+    ("post", "/api/products/import", None),
+    ("post", "/api/team/someone/unlock", None),
 ]
 FOR_EVERYONE = [
     "/api/leads",
@@ -136,6 +142,8 @@ FOR_EVERYONE = [
     "/api/notifications",
     "/api/templates",
     "/api/credits/policy",
+    "/api/me/alerts",  # Week 9: your own alert settings
+    "/api/products/export",
 ]
 
 

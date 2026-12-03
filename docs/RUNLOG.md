@@ -1168,3 +1168,159 @@ python -m uvicorn app.main:app --reload
 ### Next
 **Week 9 - messaging channels behind one interface, typed business settings.** (Plan in the spec,
 Section 11.)
+
+---
+
+## Week 9 - Admin panel: settings, templates, prices, alert routing, sign-in lockout, catalog files (2026-12-04) - branch `week-9`
+
+Phase 2 plan for this week: business settings, follow-up rules, alert routing, message rates,
+templates and the catalog managed in the dashboard; sign-in lockout; messaging channels behind
+one interface; typed settings. Decisions D-049 to D-053.
+
+### What was built
+
+| Area | Where | Notes |
+|---|---|---|
+| Settings, by section | **Settings** (admins), `/settings/<section>`; `app/services/settings_store.py` | One page per section with a side list (a scrolling row on phones). Every section saves the same way: validated, checked, audited with what changed. `.env` values are the starting point until you save |
+| Business | Settings -> **Business** | The name the assistant uses for your shop (it used `.env`'s "our store" before) and what you sell. Shown at the top for everyone |
+| Replies and comments | Settings -> **Replies and comments** | Longest reply, template language, the lead-form first message, form field names and opt-in wording, public replies under comments, hiding spam |
+| WhatsApp templates | Settings -> **WhatsApp templates** | Where each template is used, and a warning for anything that would make a send fail: missing, not approved (live), or the wrong number of {{n}} values. Your own template list to keep it in |
+| Message prices | Settings -> **Message prices** | Meta's price per message. New messages use the new prices; earlier ones keep theirs |
+| Who gets alerts | Settings -> **Who gets alerts**; **You** page; `app/services/alert_routing.py` | An alert about a lead goes to its owner, one about an unowned lead to the admins, and the shop address keeps getting what it got. Each person picks email/Telegram and which alerts; "Send me a test". The Alerts page shows who got each alert |
+| Sign-in lockout | Sign-in page; **Team** page; `app/domain/sign_in.py` | 5 wrong passwords lock that email for 15 minutes (longer if it goes on); too many failures from one address refuse it. The Team page shows the lock and has **Unlock**; resetting a password unlocks too |
+| Catalog files | **Products** -> Export / Import | CSV for Excel or JSON, out and back in. Preview first; nothing is saved unless the whole file is valid; products not in the file are left alone |
+| Channels | `app/messaging/channels.py` | WhatsApp, Instagram and Messenger behind one interface used by the Send Gate, the outbox and the lead page |
+
+### Test results (sandbox)
+
+- **Backend:** `pytest` **496 passed** on Python 3.13.18 and 3.11.18 (467 from Week 8 + 29 new:
+  test_week9_admin 28, test_migration_0009 1). `ruff check` / `ruff format --check` clean. `alembic check`
+  clean; 0008 -> 0009 -> 0008 -> 0009 round trip.
+- **Mutation checks:** I broke each rule on purpose, and all **20** were caught by a test. They
+  include:
+  - no lockout;
+  - the password checked while locked;
+  - unknown emails not counted;
+  - success not resetting the count;
+  - no address limit;
+  - a password reset keeping the lock;
+  - the shop address ignoring its setting;
+  - personal alert choices ignored;
+  - the same address twice;
+  - admins not copied;
+  - retries re-sending what was sent;
+  - an import applied with errors;
+  - a missing column overwriting values;
+  - a salesperson saving settings from code;
+  - prices from `.env`;
+  - the assistant using `.env`'s name.
+
+  Two of the first attempts proved nothing:
+  - the duplicate-address test compared addresses with different capitals (strengthened);
+  - one mutation broke the code instead of the rule (redone).
+- **Dashboard:** typecheck clean, **59 unit tests passed** (44 + 15). Build: 453 kB JavaScript (136 kB
+  gzipped).
+- **Browser tests:** **13 passed** on a fresh database (12 + the Week 9 flow):
+  1. Rename the business, and the header changes.
+  2. The templates check is clean.
+  3. A price is saved and survives a reload.
+  4. The Alerts page names who got each alert.
+  5. A new colleague is locked out after 5 wrong passwords, even with the right one.
+  6. An admin unlocks them, and they sign in.
+  7. They set Telegram and their alert choices, and send a test.
+  8. The admin sees "Email and Telegram" for them.
+  9. The catalog is exported and imported back: 0 new, 0 changed.
+
+  The new pages were also checked at phone width: no sideways scrolling.
+- **Real upgrade:** the database the **Week 8 code** made in last week's browser run, upgraded to
+  0009 (3 people, 10 leads, 34 messages, 7 alerts, 3 credit entries), with `foreign_key_check` and
+  `integrity_check` clean. Then, with the Week 9 server:
+  - the settings show `.env`'s values;
+  - the business name is kept;
+  - old alerts keep their record;
+  - a lead given out after the upgrade sends its alert to the new owner;
+  - 6 wrong passwords lock, and Unlock works;
+  - the export works.
+- **Found and fixed while building** (1 and 2 have tests; 3 was checked at phone width):
+  1. When a lead's owner was deactivated, "shop address: only unowned leads" still treated the
+     lead as owned.
+  2. The lock end showed as "Locked until now" (a relative-time format used for a future time).
+  3. On phones, the open settings section was scrolled out of view.
+
+### Run it on Windows
+
+**Back up first** (the database structure changes):
+```powershell
+docker compose exec app python -m scripts.backup now     # Docker
+python -m scripts.backup now                             # without Docker (backend folder, venv active)
+```
+
+**Option A - Docker**
+```powershell
+git checkout main
+git pull                                  # after merging the Week 9 PR (or: git checkout week-9)
+docker compose up -d --build
+docker compose logs app                   # [bootstrap] database is up to date
+```
+
+**Option B - without Docker**
+```powershell
+cd backend
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python -m alembic upgrade head            # Running upgrade 0008 -> 0009, alert routing per person ...
+python -m pytest                          # 496 passed
+cd ..\frontend
+npm ci
+npm test                                  # 59 passed
+npm run build
+cd ..\backend
+python -m uvicorn app.main:app --reload
+```
+Nothing new is needed in `.env`. The values that moved to the dashboard keep working from `.env`
+until you save them in Settings. `backend\.env.example` says which ones.
+
+### Try it
+
+1. **Settings -> Business.** Check the name: it is what the assistant now calls your shop. Fix it if
+   it says "our store" or is out of date.
+2. **Settings -> WhatsApp templates.** If a red box appears, a lead-form or follow-up message would
+   fail. Usually a template name or the number of {{1}}, {{2}} values differs from what Meta
+   approved.
+   - **With `META_API_MODE=live`:** the list and statuses come from WhatsApp Manager.
+   - **Otherwise:** copy your templates into "Your template list".
+3. **Settings -> Message prices.** Enter Meta's current rate card for India. The note field is for
+   where the prices came from.
+4. **Alerts.**
+   - Each person opens **You** and chooses email and/or Telegram and which alerts.
+   - They press **Send me a test**.
+   - With `ALERTS_MODE=log` it says "written to the server log (test mode)". For real messages, set
+     `ALERTS_MODE=live` and SMTP or the Telegram bot in `.env`.
+   - **Settings -> Who gets alerts** decides what the admins and the shop address also get.
+5. **Lockout.**
+   - In a private window, type a colleague's email with a wrong password 5 times: the 6th attempt
+     says "Too many failed sign-ins".
+   - **Team** shows "Locked until ..." for them. Press **Unlock**.
+6. **Catalog.**
+   - Products -> **Export** opens in Excel. Change a price, add a row, then save as **CSV UTF-8**.
+   - Products -> **Import**: check the preview, then press **Import**.
+
+### Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| "Too many failed sign-ins" for someone who knows their password | Team -> **Unlock** (or Reset password). It also clears by itself after 15 minutes |
+| Everyone is refused at once (after many wrong tries from one place) | The address limit: wait 15 minutes. Behind ngrok without Docker, start uvicorn as in the steps so it sees each visitor's real address |
+| "Save the sheet as CSV first" | Excel: File -> Save As -> **CSV UTF-8 (Comma delimited)** |
+| Import says "column ... also on row N" | The same SKU appears twice in the file |
+| Test alert: "email alerts are not set up in .env" | `ALERTS_MODE=live` with `SMTP_HOST` (and username/password) in `backend\.env`, then restart |
+| Telegram test fails with 400 "chat not found" | The person must first send any message to the bot; check the chat ID |
+
+### Your actions this week
+- After upgrading: check Business, Templates and Message prices in Settings.
+- Ask each salesperson to set their alerts on **You** and press **Send me a test**.
+
+### Next
+**Week 10 - audit log page and team checks.** The Activity page gets filters (who, what, when).
+Lifecycle tests run with several people working at once, plus permission drills. Analytics moves
+to query classes.

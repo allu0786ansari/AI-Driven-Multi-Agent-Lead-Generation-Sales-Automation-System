@@ -21,6 +21,20 @@ const DELIVERY: Record<string, string> = {
   failed: "Could not be sent",
 };
 
+const VIA: Record<string, string> = { email: "Email", telegram: "Telegram" };
+const HOW: Record<string, string> = { sent: "", logged: " (test mode, not sent)", queued: " (sending)", failed: " (failed)" };
+
+/** "Email to Ravi, Telegram to Ravi (failed)" - who got it outside the dashboard (Week 9). */
+export function deliveryText(n: Notification): string {
+  const to = n.sent_to ?? [];
+  if (!to.length) {
+    if (n.status === "queued") return "Sending";
+    if (n.status === "logged") return "Shown here only";
+    return `${DELIVERY[n.status] ?? n.status}${n.channels_sent.length ? ` ${n.channels_sent.join(" and ")}` : ""}${n.error ? `: ${n.error}` : ""}`;
+  }
+  return to.map((d) => `${VIA[d.channel] ?? d.channel} to ${d.to}${HOW[d.status] ?? ` (${d.status})`}`).join(", ");
+}
+
 export function Alerts() {
   const qc = useQueryClient();
   const list = useQuery({
@@ -46,7 +60,7 @@ export function Alerts() {
       </PageHeader>
       <p className="max-w-prose px-5 pt-4 text-sm text-ink-2 md:px-8">
         You get an alert when an admin gives you a lead, when a lead turns hot, when the assistant hands a conversation to you,
-        and when a customer writes while you're handling them.
+        and when a customer writes while you're handling them. Choose which also reach you by email or Telegram on your page (You).
       </p>
       {list.isPending ? (
         <Spinner />
@@ -80,11 +94,7 @@ export function Alerts() {
                         </p>
                       ))}
                     </div>
-                    <p className="mt-2 text-xs text-ink-3">
-                      {DELIVERY[n.status] ?? n.status}
-                      {n.status === "sent" && n.channels_sent.length ? ` ${n.channels_sent.join(" and ")}` : ""}
-                      {n.error ? `: ${n.error}` : ""}
-                    </p>
+                    <p className="mt-2 text-xs text-ink-3">{deliveryText(n)}</p>
                   </div>
                 </Link>
               </li>

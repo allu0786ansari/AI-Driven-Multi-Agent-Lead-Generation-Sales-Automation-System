@@ -20,3 +20,8 @@ class AuditAction(StrEnum):
     LEAD_ASSIGNED = "lead.assigned"  # Week 8: given to / moved between / taken from a salesperson
     REFERRAL_CODE_ROTATED = "team.referral_code_rotated"
     NURTURE_RUN = "nurture.run"
+    # Week 9
+    LOGIN_LOCKED = "auth.login_locked"  # too many wrong passwords: that email is locked for a while
+    LOGIN_UNLOCKED = "team.login_unlocked"  # an admin cleared a lock
+    ALERT_PREFERENCES_CHANGED = "alerts.preferences_changed"  # someone changed their own alert settings
+    CATALOG_IMPORTED = "catalog.imported"

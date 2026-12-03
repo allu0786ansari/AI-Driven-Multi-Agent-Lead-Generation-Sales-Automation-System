@@ -92,3 +92,26 @@ export async function login(email: string, password: string): Promise<string> {
   if (!resp.ok) throw new ApiError(resp.status, errorText(data, "Sign-in failed"));
   return (data as { access_token: string }).access_token;
 }
+
+/** Download a file the API serves (it needs the sign-in token, so a plain link won't do). */
+export async function download(path: string, fallbackName: string): Promise<void> {
+  const headers = new Headers();
+  const token = getToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const resp = await fetch(path, { headers }).catch(() => {
+    throw new ApiError(0, "Can't reach the server. Check that it is running.");
+  });
+  if (!resp.ok) {
+    const data = await resp.json().catch(() => null);
+    throw new ApiError(resp.status, errorText(data, `Download failed (${resp.status})`));
+  }
+  const name = /filename="([^"]+)"/.exec(resp.headers.get("Content-Disposition") ?? "")?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await resp.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

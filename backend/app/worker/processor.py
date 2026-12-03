@@ -27,6 +27,7 @@ from app.messaging.outbox import deliver_pending
 from app.meta_feedback import deliver_meta_events
 from app.nurture.agent import run_nurture
 from app.router.dispatcher import dispatch
+from app.services.sign_in_guard import SignInGuard
 from app.sheets.mirror import get_writer, sync_all
 
 log = logging.getLogger(__name__)
@@ -171,6 +172,8 @@ class Worker:
             return
         self._last_backup_check = time.monotonic()
         backup_if_due()
+        with session_scope() as s:  # sign-in attempts are kept 30 days (Week 9, D-052)
+            SignInGuard(s).prune()
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._run(), name="event-worker")

@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useToast } from "../components/toasts";
 import { Button, Empty, ErrorNote, Field, Input, PageHeader, Select, Spinner } from "../components/ui";
 import { api } from "../lib/api";
-import { shortTime } from "../lib/format";
+import { clockTime, dateTime, shortTime } from "../lib/format";
 
 export type Role = "admin" | "salesperson";
 
@@ -22,6 +22,10 @@ export interface Member {
   referral_code: string | null;
   max_open_leads: number | null;
   open_leads: number;
+  // Week 9
+  locked_until?: string | null;
+  failed_sign_ins?: number;
+  alert_channels?: string[];
 }
 
 interface Credentials {
@@ -179,6 +183,14 @@ function MemberRow({ m, onCredentials }: { m: Member; onCredentials: (c: Credent
     onError: fail,
   });
   const who = m.name || m.email;
+  const unlock = useMutation({
+    mutationFn: () => api<Member>(`/api/team/${m.user_id}/unlock`, { method: "POST" }),
+    onSuccess: () => {
+      done();
+      toast.show(`${who} can sign in again.`);
+    },
+    onError: fail,
+  });
   const rotate = useMutation({
     mutationFn: () => api<Member>(`/api/team/${m.user_id}/referral-code`, { method: "POST" }),
     onSuccess: (u) => {
@@ -230,6 +242,16 @@ function MemberRow({ m, onCredentials }: { m: Member; onCredentials: (c: Credent
       <td className="px-3 py-3 text-sm">
         {!m.is_active ? "Deactivated" : m.must_change_password ? "Has not chosen a password yet" : "Active"}
         <div className="text-xs text-ink-3">{m.last_login_at ? `Last sign-in ${shortTime(m.last_login_at)}` : "Never signed in"}</div>
+        {m.locked_until ? (
+          <div className="mt-1 text-xs font-medium text-danger">
+            Locked until {new Date(m.locked_until).getTime() - Date.now() > 12 * 3600_000 ? dateTime(m.locked_until) : clockTime(m.locked_until)} after {m.failed_sign_ins} wrong passwords{" "}
+            <button type="button" className="underline hover:text-ink" disabled={unlock.isPending} onClick={() => unlock.mutate()}>
+              Unlock
+            </button>
+          </div>
+        ) : m.failed_sign_ins ? (
+          <div className="mt-1 text-xs text-ink-3">{m.failed_sign_ins} wrong password{m.failed_sign_ins > 1 ? "s" : ""} in a row</div>
+        ) : null}
       </td>
       <td className="px-3 py-3">
         {!m.is_you && (

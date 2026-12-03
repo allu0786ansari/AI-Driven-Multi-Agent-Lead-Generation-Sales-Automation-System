@@ -1,8 +1,32 @@
 PROJECT PROPOSAL
 AI-Driven Multi-Agent Lead Generation & Sales Automation System
 ==================================================================
-Revision 9 - 3 December 2026 (Week 8 build: lead ownership and credits)
+Revision 10 - 4 December 2026 (Week 9 build: admin panel)
 (Companion document: technical_implementation_spec.txt)
+
+
+REVISION 10 NOTES (see docs/DECISIONS.md D-049 to D-053)
+---------------------------------------------------------
+- Week 9 (built): the admin panel. Admins change in the dashboard
+  what was only in the server's settings file:
+  - the business name the assistant uses (it said "our store" before);
+  - how replies, lead forms and comments behave;
+  - WhatsApp message prices;
+  - the template list.
+  The Templates page warns before a lead-form or follow-up message
+  would fail (missing, not approved, wrong number of values). Every
+  change is recorded with who made it.
+- Alerts go to the right person: the lead's owner, or the admins for
+  leads nobody owns. Each person chooses email and/or Telegram and which
+  alerts, and can send themselves a test. The Alerts page shows who got
+  each alert.
+- Sign-in protection: repeated wrong passwords lock that account for a
+  while (longer if it goes on); one machine trying many accounts is
+  refused. Admins can unlock someone from the Team page.
+- The catalog can be exported to Excel and imported back, with a
+  preview; nothing is saved unless the whole file is valid.
+- Under the hood, WhatsApp, Instagram and Messenger sit behind one
+  interface, so a new channel (e.g. SMS) is a contained addition.
 
 
 REVISION 9 NOTES (see docs/DECISIONS.md D-045 to D-048 and
@@ -525,9 +549,10 @@ Week 8 (built, Rev 9): lead ownership, assignment and credits
     salesperson's capacity; personal WhatsApp link / QR code for
     salespeople's own customers; credits by fixed rules; separate
     performance pages for salespeople and admins
-Week 9: admin panel
-  - Settings, follow-up rules, alert routing, message rates, templates
-    and the catalog managed in the dashboard; sign-in lockout
+Week 9 (built, Rev 10): admin panel
+  - Business, replies and comments, templates, message prices and alert
+    routing in the dashboard; personal alert choices; catalog
+    import/export; sign-in lockout with admin unlock
 Week 10: audit log page
   - Who changed what, with filters (results per salesperson were built
     in Week 8)

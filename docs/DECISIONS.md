@@ -1109,3 +1109,138 @@ Each has a test.
      author recorded, so every salesperson would have looked slow from day one, and a reply could
      have earned a fast-reply credit timed from a guessed start. Carried-over ownership is now left
      out of both; a later assignment by an admin counts as usual.
+
+---
+
+## D-049 - 2026-12-04 - Week 9 - Business settings as typed sections, edited by admins in the dashboard
+
+**Decision:**
+- **One typed store.** Every business setting is a `SettingsSection`: a key, a pydantic model and a
+  default. Reading always returns a valid value. Saving does the following, all in one transaction:
+  - checks admin permission (in the store itself, not only at the API);
+  - validates the whole section;
+  - runs the section's own database checks;
+  - runs what the change sets off (e.g. new follow-up rules re-plan follow-ups);
+  - records in the audit log which fields changed, from what to what.
+- **One set of routes.** GET/PUT `/api/settings/<section>` are built for every registered section,
+  and `GET /api/settings` lists them. This replaces four copies of the same read/validate/write code.
+- **Moved from `.env` to the dashboard (Settings, admins only):**
+  - business name and category;
+  - reply length and template language;
+  - the lead-form template, field names and opt-in wording;
+  - comment public reply and spam hiding;
+  - WhatsApp message prices;
+  - the WhatsApp template list;
+  - who gets alerts (D-050).
+- **`.env` still provides the defaults** until an admin saves a section, so an upgrade changes nothing.
+  Secrets (tokens, SMTP password, bot token) stay in `.env`.
+- **A stored value that no longer validates** (saved by an older version with looser rules) is logged
+  and the default used, so no lead gets stuck on it.
+- **The assistant introduces itself with the business's own name** (the `businesses` row). Before,
+  it used `.env`'s BUSINESS_NAME, which defaulted to "our store".
+- **Templates page** (`/api/templates`): shows where each template is used (lead form, each
+  follow-up). It lists what would make a send fail:
+  - a template that is used but missing (from the list, or at Meta in live mode);
+  - one Meta has not approved;
+  - one with a different number of {{n}} values than the send gives.
+- **The business time zone stays in `.env`:** many calculations depend on it, and it is set once.
+
+**Why:** an industrial installation needs the shop's owner, not whoever edits the server's files,
+to change prices, wording and routing, with a record of who changed what.
+
+---
+
+## D-050 - 2026-12-04 - Week 9 - Alerts routed to the right person, each delivery tracked
+
+**Decision:**
+- **Who gets an alert by email or Telegram.** The dashboard shows alerts as in Week 8.
+  - A lead someone owns: its owner.
+  - A lead nobody owns, or whose owner was deactivated: every active admin.
+  - Settings can copy the admins on chosen kinds for owned leads.
+  - The shop's address in `.env` gets all alerts (the default, as before), only those about unowned
+    leads, or none. It never gets "new lead for you".
+- **Each person chooses on their own page (You):**
+  - email on/off;
+  - a Telegram chat ID;
+  - which kinds;
+  - a "send me a test" button (at most every 30 seconds).
+- **Email always goes to the person's sign-in address**, which only an admin changes. A customer's
+  details can't be routed to an outside inbox by a salesperson.
+- **"New lead for you" is now emailed too**, to the new owner only (it was dashboard-only in Week 8).
+- **One delivery row per recipient** (`notification_deliveries`), retried on its own. The same
+  address never gets an alert twice, even if it is both a person's and the shop's.
+- **Recipients are planned when the worker first picks the alert up**, so alerts queued at the
+  upgrade are delivered the same way.
+- **The Alerts page shows who got each alert:** names and channels, never the addresses.
+- In ALERTS_MODE=log, recipients are still planned and written to the log, so the routing can be
+  checked before going live.
+
+**Why:** with a team, one shared inbox either floods everyone or reaches nobody in particular. The
+owner of a lead must hear about it first.
+
+---
+
+## D-051 - 2026-12-04 - Week 9 - Messaging channels behind one interface
+
+**Decision:** `MessagingChannel` (app/messaging/channels.py), with `WhatsAppChannel` and
+`InstagramChannel`/`MessengerChannel` (sharing `MetaDirectChannel`). Each channel knows:
+- `plan()`: window rules, templates, comment replies, price category and cost;
+- `deliver()`: the platform call;
+- `reply_option()`: what a salesperson may send now;
+- `link_recipient()`.
+
+How the rest of the system uses them:
+- **The Send Gate** keeps the shared rules (idempotency, opt-out, takeover, guardrails) and asks the
+  channel for the rest.
+- **The outbox** asks it to deliver.
+- **The lead page** lists the channels the customer can be reached on.
+- **A message on a channel this version can't send on** fails visibly instead of going to the wrong
+  API.
+- **WhatsApp prices** come from Settings (D-049).
+
+A test plugs in an SMS channel without touching the Send Gate or the outbox. The behaviour of the
+three channels is unchanged: every earlier test passes as before.
+
+---
+
+## D-052 - 2026-12-04 - Week 9 - Sign-in lockout
+
+**Decision** (rules in app/domain/sign_in.py; every attempt in `sign_in_attempts`, kept 30 days):
+- **Per email:**
+  - 5 wrong passwords in a row lock it for 15 minutes;
+  - from 10, for an hour; from 15, for a day;
+  - a successful sign-in, an admin's unlock or a password reset starts the count again;
+  - failures older than 24 hours are forgotten.
+- **Per address:** 30 failures from one IP in 15 minutes refuse every sign-in from it for 15 minutes.
+- **While locked, the password is not checked**, so guessing gets nowhere. The answer is HTTP 429
+  with Retry-After and "Try again in N minutes, or ask an admin to unlock your account".
+- **Unknown emails lock the same way**, so the answer never shows whether an account exists.
+- **The Team page** shows "Locked until ..." with an Unlock button. The audit log records when a lock
+  starts (`auth.login_locked`) and every unlock (`team.login_unlocked`).
+
+**Why:**
+- Locks grow with repeated failures rather than being permanent, as OWASP's guidance on brute force
+  recommends. A permanent lock would let anyone lock a colleague out for good.
+- The address limit stops one machine trying many emails.
+- Limitation: behind Docker the server trusts X-Forwarded-For (only the local ngrok can reach it),
+  and a client can send a false one. The per-email lock does not depend on it.
+
+---
+
+## D-053 - 2026-12-04 - Week 9 - Catalog import and export in the dashboard
+
+**Decision:**
+- **Export:** Products -> Export gives the catalog as CSV for Excel (UTF-8 with BOM, one `attr:<name>`
+  column per product detail) or JSON (the `scripts.load_catalog` format).
+- **Import:** a CSV or JSON file is checked row by row with the same rules as adding a product.
+  - The preview shows new / changed (which fields) / same / error with row number.
+  - Nothing is saved unless the whole file is valid.
+  - Products missing from the file are never deleted.
+  - A column the file leaves out keeps each product's current value (a sheet without a stock
+    column must not mark everything "in stock").
+- **Excel habits are accepted:** semicolons, "₹ 4,199". An .xlsx is refused with "save as CSV".
+- **Limits:** 2 MB and 5,000 rows per file.
+- **Audited:** `catalog.imported` with counts.
+
+**Why:** the catalog lives in spreadsheets at most shops. Editing in Excel and importing back is the
+natural round trip, and an all-or-nothing preview stops half an import.

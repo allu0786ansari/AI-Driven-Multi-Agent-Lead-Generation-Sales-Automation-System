@@ -128,7 +128,7 @@ class NotificationKind(StrEnum):
     HANDOFF = "handoff"  # the AI handed the conversation to a person
     CUSTOMER_REPLIED = "customer_replied"  # a lead under human takeover wrote again
     MESSAGE_FAILED = "message_failed"  # a message to the customer could not be delivered (Week 6)
-    LEAD_ASSIGNED = "lead_assigned"  # an admin gave you a lead (Week 8; dashboard only)
+    LEAD_ASSIGNED = "lead_assigned"  # an admin gave you a lead (Week 8; by email/Telegram from Week 9)
 
 
 class NotificationStatus(StrEnum):
@@ -136,6 +136,15 @@ class NotificationStatus(StrEnum):
     SENT = "sent"  # delivered to at least one channel
     LOGGED = "logged"  # ALERTS_MODE=log: written to the log only
     FAILED = "failed"
+
+
+class SignInOutcome(StrEnum):
+    """One row per sign-in attempt (Week 9, D-052)."""
+
+    SUCCESS = "success"
+    FAILURE = "failure"  # wrong password, unknown email or switched-off account
+    REFUSED = "refused"  # not checked: that email or address is locked out
+    UNLOCKED = "unlocked"  # an admin cleared the lock (or reset the password)
 
 
 class CommentIntent(StrEnum):

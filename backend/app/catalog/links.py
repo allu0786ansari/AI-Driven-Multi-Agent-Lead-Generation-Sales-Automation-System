@@ -16,37 +16,32 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.models import BusinessSetting, Lead, Product
+from app.db.models import Lead, Product
+from app.domain.errors import RuleViolation
 from app.qualify.agent import current_slots
 from app.qualify.slots import QualifySlots
 from app.rag.records import ProductRecord
-
-SETTINGS_KEY = "content_products"
+from app.services.settings_store import SettingsSection
 
 
 class ContentLinks(BaseModel):
     links: dict[str, str] = Field(default_factory=dict, description="content ID -> product SKU")
 
 
+class ContentLinksSection(SettingsSection[ContentLinks]):
+    def check(self, session: Session, business_id: str, value: ContentLinks) -> None:
+        """Every linked SKU must be in the catalog (nothing is saved otherwise)."""
+        skus = set(session.scalars(select(Product.sku).where(Product.business_id == business_id)))
+        unknown = sorted({sku for sku in value.links.values() if sku not in skus})
+        if unknown:
+            raise RuleViolation(f"Unknown SKU(s): {', '.join(unknown)}")
+
+
+SECTION = ContentLinksSection("content_products", ContentLinks, title="Post and ad links")
+
+
 def get_links(session: Session, business_id: str) -> ContentLinks:
-    row = session.get(BusinessSetting, (business_id, SETTINGS_KEY))
-    return ContentLinks.model_validate(row.value) if row else ContentLinks()
-
-
-def save_links(session: Session, business_id: str, links: ContentLinks) -> list[str]:
-    """Saves the links; returns SKUs that do not exist in the catalog (nothing saved then)."""
-    skus = set(session.scalars(select(Product.sku).where(Product.business_id == business_id)))
-    unknown = sorted({sku for sku in links.links.values() if sku not in skus})
-    if unknown:
-        return unknown
-    row = session.get(BusinessSetting, (business_id, SETTINGS_KEY))
-    value = links.model_dump()
-    if row is None:
-        session.add(BusinessSetting(business_id=business_id, key=SETTINGS_KEY, value=value))
-    else:
-        row.value = value
-    session.flush()
-    return []
+    return SECTION.load(session, business_id)
 
 
 def linked_product(session: Session, business_id: str, content_id: str | None) -> ProductRecord | None:

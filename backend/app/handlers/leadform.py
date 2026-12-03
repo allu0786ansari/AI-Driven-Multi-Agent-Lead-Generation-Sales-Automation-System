@@ -5,13 +5,13 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from app.agents.capture import capture_lead_form
-from app.config import get_settings
 from app.db.enums import EventStatus, EventType, PricingCategory
 from app.db.models import InboundEvent
 from app.db.tenancy import resolve_business_id
 from app.integrations.factory import get_meta_graph
 from app.messaging.send_gate import OutboundContent, queue_message
 from app.router.dispatcher import HandlerResult, register
+from app.services.business_settings import MESSAGING
 
 
 @register(EventType.PAGE_LEADGEN)
@@ -32,14 +32,14 @@ def on_leadgen(session: Session, event: InboundEvent) -> HandlerResult:
     if not lead.whatsapp_opt_in:
         return HandlerResult(note=f"lead {lead.lead_id} saved; no WhatsApp opt-in, nothing sent")
 
-    settings = get_settings()
+    form = MESSAGING.load(session, business_id)
     first_name = (lead.name or "").split()[0] if lead.name else "there"
     product = lead.product_interest or "our products"
     result = queue_message(
         session,
         lead,
         OutboundContent(
-            template_name=settings.template_lead_form_welcome,
+            template_name=form.lead_form_template,
             template_params=[first_name, product],
             template_category=PricingCategory.MARKETING,
         ),

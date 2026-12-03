@@ -1,8 +1,24 @@
 TECHNICAL IMPLEMENTATION SPECIFICATION
 AI-Driven Multi-Agent Lead Generation & Sales Automation System
 ==================================================================
-Revision 10 - 3 December 2026 (Week 8 build - lead ownership and credits)
+Revision 11 - 4 December 2026 (Week 9 build - admin panel)
 (Companion document to: project_proposal_ai_lead_gen_agent.txt)
+
+
+REVISION 11 NOTES (Week 9 build - see docs/DECISIONS.md D-049 to D-053)
+----------------------------------------------------------------
+- Section 1: settings as typed sections (SettingsSection / registry);
+  messaging channels behind MessagingChannel; AlertRouter; SignInGuard.
+- Section 3.2: GET /api/settings and GET/PUT /api/settings/<section> for
+  business, messaging, templates, rates, alerts (plus the earlier
+  qualification, assignment, nurture, content-products); /api/templates
+  adds used_for and problems; GET/PUT /api/me/alerts, POST
+  /api/me/alerts/test; notifications add sent_to; products export and
+  import; team unlock, locked_until, failed_sign_ins, alert_channels;
+  sign-in answers 429 with Retry-After when locked.
+- Section 4.16-4.18 (new): alert_preferences, notification_deliveries,
+  sign_in_attempts (migration 0009).
+- Section 11: sign-in lockout; alert recipients; settings audited.
 
 
 REVISION 10 NOTES (Week 8 build - see docs/DECISIONS.md D-045 to D-048
@@ -228,6 +244,10 @@ Code design (Rev 9):   Layered: app/domain (roles, permissions, Principal,
                        per credit rule (CreditRule / CreditPolicy),
                        PerformanceService, NotificationService. QR codes:
                        segno.
+                       Rev 11: SettingsSection[T] (typed, validated,
+                       audited business settings, one API for all);
+                       MessagingChannel (WhatsApp, Instagram, Messenger);
+                       AlertRouter; SignInGuard (D-049 - D-052).
 Hosting (prototype):   One always-on machine running backend + Ollama.
                        Do not use free tiers that sleep when idle.
 Packaging (Rev 8):     Docker image (multi-stage: dashboard built with
@@ -367,6 +387,8 @@ Logging:               Structured JSON logs with a per-lead trace ID;
   performance.team, analytics, settings, team, audit.
 
   POST /api/auth/login
+      - Rev 11 (D-052): 429 with Retry-After while the email or the
+        address is locked out after repeated failures (password not checked)
       - OAuth2 password form (username = email, password) -> JWT (with
         the user's token_version) and must_change_password (Rev 9)
   GET  /api/auth/me
@@ -528,6 +550,15 @@ Logging:               Structured JSON logs with a per-lead trace ID;
       - Rev 6: GET takes q=; GET /api/products/categories; duplicate SKU
         -> 409; PATCH is validated as a whole product (422 on bad values);
         DELETE -> 204 and removes the product's vector
+  GET  /api/products/export?format=csv|json    (Rev 11, D-053, catalog.view)
+      - The whole catalog: CSV for Excel (BOM, attr:<detail> columns) or
+        JSON (the scripts.load_catalog format)
+  POST /api/products/import?apply=false|true   (Rev 11, catalog.manage)
+      - Multipart file (.csv / .json, 2 MB, 5000 rows). Returns {ok,
+        applied, created, updated, unchanged, errors, rows: [{row, sku,
+        action: create|update|unchanged|error, changes, errors}]}. apply
+        saves only if ok; products not in the file are kept; a column left
+        out keeps each product's value. Audited (catalog.imported).
 
   GET  /api/templates
       - Lists WhatsApp templates and their Meta approval status
@@ -535,6 +566,33 @@ Logging:               Structured JSON logs with a per-lead trace ID;
         META_API_MODE=live and WHATSAPP_BUSINESS_ACCOUNT_ID is set;
         otherwise the template names from settings, with known body text
         and the number of {{n}} values
+      - Rev 11: otherwise the template list from Settings -> WhatsApp
+        templates. Each template has used_for (lead form welcome, each
+        follow-up); problems lists what would fail: used but missing, not
+        approved at Meta, or a different number of values than sent.
+
+  GET  /api/settings                               (Rev 11, D-049)
+      - The sections: [{key, path, title, saved}]. Every section has
+        GET/PUT /api/settings/<slug> (settings.view / settings.manage):
+        validated as a whole, the section's own checks, audited
+        (settings.changed with the changed fields, old and new values).
+        Until saved, a section's values come from .env.
+  GET/PUT /api/settings/business                   (Rev 11)
+      - {business_name, product_category}: kept on the businesses row; the
+        name the assistant uses
+  GET/PUT /api/settings/messaging                  (Rev 11)
+      - {reply_max_words 30-300, template_language, lead_form_template,
+        lead_form_optin_field, lead_form_product_field,
+        lead_form_optin_wording, comment_public_reply,
+        comment_public_reply_text, comment_hide_spam}
+  GET/PUT /api/settings/templates                  (Rev 11)
+      - {templates: [{name, language, category marketing|utility, body}]};
+        values numbered {{1}}..{{n}}; one per name and language
+  GET/PUT /api/settings/rates                      (Rev 11)
+      - {marketing, utility, service (INR per delivered message), currency,
+        note}; used for each new message's estimated cost
+  GET/PUT /api/settings/alerts                     (Rev 11, D-050)
+      - {admins_copy: [kinds], shop_address: all|unowned|off}
 
   GET  /api/settings/qualification
   PUT  /api/settings/qualification            (available from Week 3)
@@ -557,6 +615,17 @@ Logging:               Structured JSON logs with a per-lead trace ID;
   POST /api/notifications/read                 (Rev 6)
       - Body {ids: [...]} | {lead_id} | {all: true}. The dashboard marks a
         lead's alerts read when the lead is opened.
+      - Rev 11: each alert has sent_to [{to (name or "Shop address"),
+        channel, status, error}]; never the addresses.
+  GET/PUT /api/me/alerts                       (Rev 11, D-050, everyone)
+      - Your own: {email_on, telegram_chat_id, kinds}; GET adds email (your
+        sign-in address, where email goes), mode (log|live), channels.
+  POST /api/me/alerts/test
+      - Sends a test now: [{channel, result: sent|logged|failed|off,
+        error}]. At most once every 30 seconds.
+  POST /api/team/{user_id}/unlock              (Rev 11, D-052, team.manage)
+      - Clears a sign-in lockout (also cleared by reset-password); members
+        show locked_until, failed_sign_ins and alert_channels.
 
   GET /api/analytics/summary
       - Leads captured (today/week), conversion rate, median response
@@ -838,6 +907,26 @@ BusinessScopedRepository, which applies the filter to every query.
   (notification_id, user_id) primary key, read_at. Alerts are read per
   person; notifications.read_at now means closed for everyone.
 
+4.16 alert_preferences (Rev 11, D-050)
+  user_id (PK), business_id, email_on, telegram_chat_id, kinds (JSON),
+  updated_at. No row = email on, every kind.
+
+4.17 notification_deliveries (Rev 11, D-050)
+  delivery_id, business_id, notification_id, user_id (null = the shop's
+  address), channel (email | telegram), address, status (queued | sent |
+  logged | failed), attempts, next_attempt_at, error, created_at, sent_at;
+  unique (notification_id, channel, address). Planned by the worker when
+  it first picks the alert up; notifications.status sums them up.
+
+4.18 sign_in_attempts (Rev 11, D-052)
+  attempt_id, email (lower-case), ip, outcome (success | failure | refused
+  | unlocked), created_at. Not tied to a business (the email may not
+  exist). Kept 30 days.
+
+4.8 note (Rev 11): business_settings keys add "messaging", "templates",
+  "rates", "alerts", "assignment" (Week 8); the business name stays on
+  the businesses row.
+
 4.7 product_embeddings (Rev 4, D-007)
   product_id (PK, deleted with the product), business_id, model (e.g.
   "hashing-v1-512", "ollama:bge-m3"), dim, vector (JSON list of floats,
@@ -946,10 +1035,12 @@ Week 8 - Lead ownership, assignment, credits      (done, Rev 10)
   - My performance (salesperson) and Performance (admins); salespeople
     see only their own leads and alerts (D-047)
   - LeadRepository, AssignmentService, CreditService, PerformanceService
-Week 9 - Admin panel
-  - Business settings, follow-up rules, alert routing, message rates,
-    templates and catalog editing in the dashboard; login lockout
-  - Messaging channels behind one Channel interface; typed settings
+Week 9 - Admin panel                                 (done, Rev 11)
+  - Settings by section: business, replies and comments, WhatsApp
+    templates (where used, what would fail), message prices, who gets
+    alerts; personal alert settings with a test; catalog import/export;
+    sign-in lockout with admin unlock (D-049 - D-053)
+  - MessagingChannel interface; typed SettingsSection store
 Week 10 - Audit log page and team analytics
   - Audit page with filters; team lifecycle tests and permission drills
     (per-salesperson first-reply time, leads, sales and win rate were
@@ -1221,6 +1312,16 @@ Instagram / Facebook
   before anything else works. At least one active admin always remains.
 - Audit log (Rev 9, D-042): sign-ins (failed ones too, never the
   password), team changes, settings, catalog, erasures; append-only.
+- Sign-in lockout (Rev 11, D-052): 5 wrong passwords in a row lock an
+  email for 15 minutes (1 hour from 10, a day from 15), unknown emails
+  alike; 30 failures from one address in 15 minutes refuse it. While
+  locked the password is not checked. Unlock by an admin or a password
+  reset. Audited (auth.login_locked, team.login_unlocked).
+- Alerts (Rev 11, D-050): email goes only to a person's sign-in address
+  (set by an admin), so customer details can't be routed elsewhere; the
+  dashboard shows recipients by name, never addresses.
+- Settings (Rev 11, D-049): saved only by admins (checked in the store as
+  well as the API); every change audited; secrets stay in .env.
 - Lead ownership (Rev 10, D-045): a salesperson's queries are limited to
   the leads they own in the repository layer, so a lead they may not see
   answers 404. Only admins change owners; every change is in

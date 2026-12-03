@@ -1,94 +1,13 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { Shell } from "../components/shell";
-import { ToastProvider } from "../components/toasts";
-import { setToken } from "../lib/api";
-import { AuthProvider, type Me, type Permission } from "../lib/auth";
 import { Performance, TeamPerformance } from "./Performance";
 import { Settings } from "./Settings";
-import { Team, type Member } from "./Team";
+import { Team } from "./Team";
+import { member, person, SALES, serve, signedIn, wrap, wrapAt } from "./testkit";
 
-const ALL: Permission[] = [
-  "leads.view", "leads.view_all", "leads.work", "leads.assign", "leads.erase", "catalog.view", "catalog.manage",
-  "templates.view", "nurture.view", "nurture.run", "settings.view", "settings.manage", "analytics.view", "costs.view",
-  "performance.own", "performance.team", "system.view", "team.manage", "audit.view", "notifications",
-]; // prettier-ignore
-const SALES: Permission[] = ["leads.view", "leads.work", "catalog.view", "templates.view", "notifications", "performance.own"];
-
-function person(role: "admin" | "salesperson"): Me {
-  return {
-    user_id: role === "admin" ? "u-admin" : "u-ravi",
-    business_id: "b1",
-    email: role === "admin" ? "owner@shop.in" : "ravi@shop.in",
-    name: role === "admin" ? "Meena" : "Ravi",
-    role,
-    role_label: role === "admin" ? "Admin" : "Salesperson",
-    permissions: role === "admin" ? ALL : SALES,
-    must_change_password: false,
-    business_name: "Sharma Kitchen",
-    product_category: "Kitchen",
-    last_login_at: null,
-  };
-}
-
-const member = (over: Partial<Member>): Member => ({
-  user_id: "u",
-  email: "x@shop.in",
-  name: "",
-  role: "salesperson",
-  role_label: "Salesperson",
-  is_active: true,
-  must_change_password: false,
-  created_at: "2026-12-01T10:00:00Z",
-  last_login_at: null,
-  is_you: false,
-  referral_code: null,
-  max_open_leads: null,
-  open_leads: 0,
-  ...over,
-});
-
-type Handler = (url: string, init?: RequestInit) => unknown;
-
-function serve(routes: Record<string, Handler | unknown>) {
-  const calls: { url: string; method: string; body: unknown }[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string, init?: RequestInit) => {
-      const method = init?.method ?? "GET";
-      calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : null });
-      const key = Object.keys(routes).find((k) => `${method} ${url}`.startsWith(k));
-      if (!key) return new Response(JSON.stringify({ detail: `no mock for ${method} ${url}` }), { status: 404 });
-      const r = routes[key];
-      const body = typeof r === "function" ? (r as Handler)(url, init) : r;
-      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
-    }),
-  );
-  return calls;
-}
-
-function wrap(children: ReactNode) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={qc}>
-      <MemoryRouter>
-        <ToastProvider>
-          <AuthProvider>{children}</AuthProvider>
-        </ToastProvider>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-}
-
-beforeEach(() => setToken("t"));
-afterEach(() => {
-  vi.unstubAllGlobals();
-  setToken(null);
-});
+signedIn();
 
 describe("Team page", () => {
   it("lists the team and never offers actions on yourself", async () => {
@@ -157,32 +76,40 @@ describe("navigation by role", () => {
   });
 });
 
-describe("Settings without settings.manage", () => {
-  it("are shown but cannot be changed", async () => {
-    serve({
-      "GET /api/auth/me": { ...person("salesperson"), permissions: [...SALES, "settings.view"] },
-      "GET /api/settings/qualification": {
-        questions: ["product"],
-        weights: { product: 20 },
-        hot_threshold: 70,
-        warm_threshold: 40,
-      },
-      "GET /api/settings/nurture": { enabled: true, steps: [{ template: "nurture_followup_1", after_hours: 72, params: [] }], offer_text: "", max_follow_ups: 3, send_window: { start_hour: 9, end_hour: 20 } },
-      "GET /api/templates": { templates: [] },
-      "GET /api/nurture/upcoming": { upcoming: [], not_planned: {}, sent_last_7_days: 0 },
-      "GET /api/settings/content-products": { links: {} },
-      "GET /api/settings/assignment": { max_open_leads: 15, work_from_hour: 10, work_until_hour: 19 },
-      "GET /api/products": [],
-      "GET /api/health": { status: "ok", version: "0.7.0", llm_provider: "fake", database: "ok", meta_feedback: "off" },
-    });
-    wrap(<Settings />);
-    await waitFor(() => expect(screen.getAllByText("Only an admin can change these.").length).toBe(5));
-    for (const fieldset of document.querySelectorAll("fieldset")) {
-      if (fieldset.closest("section")?.textContent?.includes("Only an admin")) expect(fieldset).toBeDisabled();
-    }
-  });
-});
+const SETTINGS_MOCKS = {
+  "GET /api/settings/qualification": { questions: [], weights: { product: 20 }, bulk_threshold: 3, hot_threshold: 70, warm_threshold: 40 },
+  "GET /api/settings/nurture": { enabled: true, steps: [{ template: "nurture_followup_1", after_days: 2, params: [] }], offer_text: "", max_per_lead: 6, max_quiet_days: 30, send_from_hour: 10, send_until_hour: 19 },
+  "GET /api/templates": { source: "settings", error: null, problems: [], templates: [] },
+  "GET /api/nurture/upcoming": { upcoming: [], not_planned: {}, sent_last_7_days: 0 },
+  "GET /api/settings/content-products": { links: {} },
+  "GET /api/settings/assignment": { max_open_leads: 15, work_from_hour: 10, work_until_hour: 19 },
+  "GET /api/settings/business": { business_name: "Sharma Kitchen", product_category: "Kitchen" },
+  "GET /api/settings/messaging": {
+    reply_max_words: 90, template_language: "en", lead_form_template: "lead_form_welcome", lead_form_optin_field: "whatsapp_opt_in",
+    lead_form_product_field: "product_interest", lead_form_optin_wording: "Yes, WhatsApp me.", comment_public_reply: true,
+    comment_public_reply_text: "Sent you a message!", comment_hide_spam: true,
+  },
+  "GET /api/settings/templates": { templates: [{ name: "lead_form_welcome", language: "en", category: "marketing", body: "Hi {{1}}, {{2}}" }] },
+  "GET /api/settings/rates": { marketing: "0.8631", utility: "0.12", service: "0.12", currency: "INR", note: "" },
+  "GET /api/settings/alerts": { admins_copy: [], shop_address: "all" },
+  "GET /api/me/alerts": { email_on: true, telegram_chat_id: "", kinds: [], email: "x@shop.in", mode: "log", channels: ["email", "telegram"] },
+  "GET /api/team": [],
+  "GET /api/products": [],
+  "GET /api/health": { status: "ok", version: "0.9.0", llm_provider: "fake", database: "ok", meta_feedback: "off" },
+}; // prettier-ignore
 
+describe("Settings without settings.manage", () => {
+  for (const section of ["business", "scoring", "leads", "follow-ups", "replies", "prices", "alerts", "links"]) {
+    it(`shows ${section} read-only`, async () => {
+      serve({ "GET /api/auth/me": { ...person("salesperson"), permissions: [...SALES, "settings.view"] }, ...SETTINGS_MOCKS });
+      wrapAt(`/settings/${section}`, "/settings/:section?", <Settings />);
+      await waitFor(() => expect(screen.getAllByText("Only an admin can change these.").length).toBeGreaterThan(0));
+      for (const fieldset of document.querySelectorAll("fieldset")) {
+        if (fieldset.closest("section")?.textContent?.includes("Only an admin")) expect(fieldset).toBeDisabled();
+      }
+    });
+  }
+});
 
 const stats = (over: Record<string, unknown> = {}) => ({
   user_id: "u-ravi",

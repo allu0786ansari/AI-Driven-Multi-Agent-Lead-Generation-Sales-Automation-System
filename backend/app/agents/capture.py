@@ -32,6 +32,7 @@ from app.db.enums import (
 )
 from app.db.models import ConsentEvent, Lead, Message, User
 from app.domain.referral import find_code, strip_code
+from app.services.business_settings import MESSAGING
 
 SERVICE_WINDOW = timedelta(hours=24)
 _TRUTHY = {"yes", "y", "true", "1", "checked", "agree", "i agree", "haan", "ha", "ok"}
@@ -220,7 +221,7 @@ def _opted_in(fields: dict[str, str], lead_data: dict[str, Any], optin_field: st
 
 
 def capture_lead_form(session: Session, business_id: str, lead_data: dict[str, Any]) -> CaptureResult:
-    settings = get_settings()
+    form = MESSAGING.load(session, business_id)
     fields = _field_map(lead_data)
     name = fields.get("full_name") or " ".join(
         x for x in (fields.get("first_name"), fields.get("last_name")) if x
@@ -246,7 +247,7 @@ def capture_lead_form(session: Session, business_id: str, lead_data: dict[str, A
     lead.meta_lead_id = meta_lead_id or lead.meta_lead_id
     lead.ad_id = str(lead_data["ad_id"]) if lead_data.get("ad_id") else lead.ad_id
     lead.campaign_id = str(lead_data["campaign_id"]) if lead_data.get("campaign_id") else lead.campaign_id
-    lead.product_interest = fields.get(settings.leadform_product_field.casefold()) or lead.product_interest
+    lead.product_interest = fields.get(form.lead_form_product_field.casefold()) or lead.product_interest
     if lead.source is None:
         lead.source = LeadSource.AD_FORM
     if lead_data.get("form_id"):
@@ -254,7 +255,7 @@ def capture_lead_form(session: Session, business_id: str, lead_data: dict[str, A
     lead.last_activity_at = utcnow()
     session.flush()
 
-    if _opted_in(fields, lead_data, settings.leadform_optin_field) and not lead.whatsapp_opt_in:
+    if _opted_in(fields, lead_data, form.lead_form_optin_field) and not lead.whatsapp_opt_in:
         now = utcnow()
         lead.whatsapp_opt_in = True
         lead.opt_in_source = OptInSource.LEAD_FORM
@@ -266,7 +267,7 @@ def capture_lead_form(session: Session, business_id: str, lead_data: dict[str, A
                 type=ConsentType.OPT_IN,
                 channel=Channel.WHATSAPP,
                 source=OptInSource.LEAD_FORM,
-                wording_shown=settings.leadform_optin_wording,
+                wording_shown=form.lead_form_optin_wording,
                 timestamp=now,
             )
         )

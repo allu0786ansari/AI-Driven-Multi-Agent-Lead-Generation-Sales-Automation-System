@@ -25,6 +25,7 @@ from app.domain.principal import Principal
 from app.domain.roles import Permission
 from app.repositories.users import UserRepository, normalize_email
 from app.services.audit import AuditService
+from app.services.sign_in_guard import LockState, SignInGuard
 
 # No 0/O, 1/l/I: the admin may read it out over the phone.
 _TEMP_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
@@ -169,10 +170,30 @@ class TeamService:
         user.password_hash = hash_password(password)
         user.must_change_password = True
         user.token_version += 1
+        SignInGuard(self._session).unlock(user.email)  # a new password ends any lockout (D-052)
         self._audit.record(
             AuditAction.PASSWORD_RESET, target_type="user", target_id=user.user_id, email=user.email
         )
         return NewCredentials(user, password)
+
+    def sign_in_state(self, user: User) -> LockState:
+        """Whether repeated wrong passwords have locked this person out (Week 9)."""
+        return SignInGuard(self._session).state(user.email)
+
+    def unlock(self, user_id: str) -> User:
+        """Let someone sign in again after too many wrong passwords. Audited."""
+        user = self._users.get_or_raise(user_id)
+        state = self.sign_in_state(user)
+        SignInGuard(self._session).unlock(user.email)
+        self._audit.record(
+            AuditAction.LOGIN_UNLOCKED,
+            target_type="user",
+            target_id=user.user_id,
+            email=user.email,
+            was_locked=state.locked,
+            failures=state.failures_in_a_row,
+        )
+        return user
 
     # ------------------------------------------------------------------ rules
 

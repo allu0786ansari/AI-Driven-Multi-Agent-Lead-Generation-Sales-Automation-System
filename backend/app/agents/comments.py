@@ -34,6 +34,7 @@ from app.llm.fake import FakeLLMClient
 from app.messaging.send_gate import OutboundContent, queue_message
 from app.qualify.agent import preview_next_question, process_message
 from app.router.dispatcher import HandlerResult
+from app.services.business_settings import MESSAGING, business_name
 
 log = logging.getLogger(__name__)
 
@@ -91,7 +92,7 @@ def classify_rules(text: str) -> CommentIntent:
     return CommentIntent.OTHER
 
 
-def classify_comment(text: str) -> tuple[CommentIntent, str]:
+def classify_comment(text: str, business: str | None = None) -> tuple[CommentIntent, str]:
     """Returns (intent, how it was decided)."""
     if not text.strip():
         return CommentIntent.OTHER, "empty"
@@ -102,7 +103,9 @@ def classify_comment(text: str) -> tuple[CommentIntent, str]:
         result = generate_structured(
             client,
             [
-                ChatMessage("system", CLASSIFY_PROMPT.format(business=get_settings().business_name)),
+                ChatMessage(
+                    "system", CLASSIFY_PROMPT.format(business=business or get_settings().business_name)
+                ),
                 ChatMessage("user", f"<comment>\n{text}\n</comment>"),
             ],
             CommentClassification,
@@ -117,11 +120,11 @@ def classify_comment(text: str) -> tuple[CommentIntent, str]:
 
 
 def handle_comment(session: Session, business_id: str, info: CommentInfo) -> HandlerResult:
-    settings = get_settings()
+    settings = MESSAGING.load(session, business_id)
     if not info.author_id or info.author_id == info.account_id:
         return HandlerResult(EventStatus.IGNORED, "our own comment")
 
-    intent, how = classify_comment(info.text)
+    intent, how = classify_comment(info.text, business_name(session, business_id))
     prefix = f"{intent} ({how})"
 
     if intent == CommentIntent.SPAM:
@@ -132,7 +135,7 @@ def handle_comment(session: Session, business_id: str, info: CommentInfo) -> Han
             except ExternalAPIError as exc:  # hiding is best effort; never retry the whole event for it
                 log.warning("could not hide comment", extra={"error": str(exc)[:200]})
                 return HandlerResult(note=f"{prefix}: hide failed ({exc})")
-        return HandlerResult(note=f"{prefix}: left visible (COMMENT_HIDE_SPAM=false)")
+        return HandlerResult(note=f"{prefix}: left visible (hiding spam is off in Settings)")
     if intent == CommentIntent.OTHER:
         return HandlerResult(EventStatus.IGNORED, f"{prefix}: no action")
 

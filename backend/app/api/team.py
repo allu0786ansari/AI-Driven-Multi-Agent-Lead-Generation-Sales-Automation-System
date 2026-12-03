@@ -6,12 +6,15 @@ from datetime import datetime
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 from app.auth.deps import CurrentPrincipal, Db, allow, client_ip
 from app.db.enums import Role
 from app.db.models import User
 from app.domain.roles import ROLE_LABELS, Permission
 from app.repositories.leads import open_lead_counts
+from app.services.alert_routing import preferences_of
+from app.services.sign_in_guard import SignInGuard
 from app.services.team import NewCredentials, TeamService
 
 router = APIRouter(prefix="/api/team", tags=["team"], dependencies=[allow(Permission.TEAM_MANAGE)])
@@ -32,6 +35,10 @@ class MemberOut(BaseModel):
     referral_code: str | None = None
     max_open_leads: int | None = None  # their own limit; None = the business default
     open_leads: int = 0
+    # Week 9
+    locked_until: datetime | None = None  # too many wrong passwords; an admin can unlock
+    failed_sign_ins: int = 0  # wrong passwords in a row (last 24 hours)
+    alert_channels: list[str] = []  # where this person gets alerts outside the dashboard
 
 
 class MemberIn(BaseModel):
@@ -52,8 +59,21 @@ class CredentialsOut(BaseModel):
     temporary_password: str  # shown once; give it to the person, who must change it at sign-in
 
 
-def _out(user: User, me: CurrentPrincipal, open_counts: dict[str, int] | None = None) -> MemberOut:
+def _out(
+    user: User, me: CurrentPrincipal, open_counts: dict[str, int] | None = None, db: Session | None = None
+) -> MemberOut:
+    extra: dict = {}
+    if db is not None:
+        lock = SignInGuard(db).state(user.email)
+        prefs = preferences_of(db, user.user_id)
+        extra = {
+            "locked_until": lock.locked_until,
+            "failed_sign_ins": lock.failures_in_a_row,
+            "alert_channels": (["email"] if prefs.email_on else [])
+            + (["telegram"] if prefs.telegram_chat_id else []),
+        }
     return MemberOut(
+        **extra,
         referral_code=user.referral_code,
         max_open_leads=user.max_open_leads,
         open_leads=(open_counts or {}).get(user.user_id, 0),
@@ -77,7 +97,7 @@ def _creds(c: NewCredentials, me: CurrentPrincipal) -> CredentialsOut:
 @router.get("", response_model=list[MemberOut])
 def list_members(me: CurrentPrincipal, db: Db) -> list[MemberOut]:
     counts = open_lead_counts(db, me.business_id)
-    return [_out(u, me, counts) for u in TeamService(db, me).members()]
+    return [_out(u, me, counts, db) for u in TeamService(db, me).members()]
 
 
 @router.post("", response_model=CredentialsOut, status_code=201)
@@ -103,7 +123,7 @@ def update_member(
         clear_max_open_leads="max_open_leads" in fields and body.max_open_leads is None,
     )
     db.commit()
-    return _out(user, me, open_lead_counts(db, me.business_id))
+    return _out(user, me, open_lead_counts(db, me.business_id), db)
 
 
 @router.post("/{user_id}/referral-code", response_model=MemberOut)
@@ -111,7 +131,15 @@ def rotate_referral_code(user_id: str, me: CurrentPrincipal, db: Db, request: Re
     """A new code for a salesperson's link; the old link stops bringing them leads. Audited."""
     user = TeamService(db, me, client_ip(request)).rotate_referral_code(user_id)
     db.commit()
-    return _out(user, me, open_lead_counts(db, me.business_id))
+    return _out(user, me, open_lead_counts(db, me.business_id), db)
+
+
+@router.post("/{user_id}/unlock", response_model=MemberOut)
+def unlock_member(user_id: str, me: CurrentPrincipal, db: Db, request: Request) -> MemberOut:
+    """Let someone sign in again after too many wrong passwords (Week 9). Audited."""
+    user = TeamService(db, me, client_ip(request)).unlock(user_id)
+    db.commit()
+    return _out(user, me, open_lead_counts(db, me.business_id), db)
 
 
 @router.post("/{user_id}/reset-password", response_model=CredentialsOut)

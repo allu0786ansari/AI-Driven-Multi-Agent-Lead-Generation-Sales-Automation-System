@@ -1,13 +1,15 @@
-import { useMutation } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState, type FormEvent } from "react";
 import { LogOut } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { visibleNav } from "../components/shell";
 import { useToast } from "../components/toasts";
-import { Button, ErrorNote, Field, Input, PageHeader } from "../components/ui";
+import { Button, ErrorNote, Field, Input, PageHeader, Spinner } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { dateTime } from "../lib/format";
+import type { AlertKind, AlertPrefs } from "../lib/types";
+import { ALERT_KIND_LABEL } from "./SettingsAdmin";
 
 interface TokenResponse {
   access_token: string;
@@ -120,6 +122,7 @@ export function Account() {
         </dl>
         <p className="mt-3 max-w-prose text-xs text-ink-3">An admin can change your name or role on the Team page.</p>
       </section>
+      <MyAlerts />
       <section className="px-5 py-8 md:px-8">
         <h2 className="text-[19px] font-semibold">Change password</h2>
         <p className="mt-1 mb-5 max-w-prose text-sm text-ink-2">You stay signed in here; any other phone or computer is signed out.</p>
@@ -133,5 +136,95 @@ export function Account() {
         />
       </section>
     </div>
+  );
+}
+
+const KINDS: AlertKind[] = ["hot_lead", "handoff", "customer_replied", "message_failed", "lead_assigned"];
+type TestResult = { channel: string; result: "sent" | "logged" | "failed" | "off"; error: string | null };
+const RESULT: Record<TestResult["result"], string> = { sent: "sent", logged: "written to the server log (test mode)", failed: "failed", off: "off" };
+
+/** Week 9: which alerts reach you by email or Telegram, about the leads you own (admins: and leads nobody owns). */
+function MyAlerts() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const remote = useQuery({ queryKey: ["me", "alerts"], queryFn: () => api<AlertPrefs>("/api/me/alerts") });
+  const [v, setV] = useState<AlertPrefs | null>(null);
+  useEffect(() => {
+    if (remote.data) setV(structuredClone(remote.data));
+  }, [remote.data]);
+  const save = useMutation({
+    mutationFn: (p: AlertPrefs) =>
+      api<AlertPrefs>("/api/me/alerts", { method: "PUT", json: { email_on: p.email_on, telegram_chat_id: p.telegram_chat_id, kinds: p.kinds } }),
+    onSuccess: (p) => {
+      qc.setQueryData(["me", "alerts"], p);
+      toast.show("Saved.");
+    },
+  });
+  const test = useMutation({ mutationFn: () => api<TestResult[]>("/api/me/alerts/test", { method: "POST" }) });
+
+  if (!v) return remote.isError ? <ErrorNote error={remote.error} /> : <Spinner />;
+  const dirty = JSON.stringify(v) !== JSON.stringify(remote.data);
+  const toggle = (k: AlertKind, on: boolean) => setV({ ...v, kinds: on ? [...v.kinds, k] : v.kinds.filter((x) => x !== k) });
+  return (
+    <section className="border-b border-rule px-5 py-8 md:px-8">
+      <h2 className="text-[19px] font-semibold">Your alerts</h2>
+      <p className="mt-1 max-w-prose text-sm text-ink-2">
+        Alerts about your leads always appear on the Alerts page. Choose which ones also reach you by email or Telegram, so you hear about a hot
+        lead away from the desk.
+      </p>
+      {v.mode === "log" && <p className="mt-2 text-xs text-ink-3">This server is in test mode: alerts are written to its log instead of being sent.</p>}
+      <div className="mt-5 flex max-w-md flex-col gap-4">
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" className="size-4" checked={v.email_on} onChange={(e) => setV({ ...v, email_on: e.target.checked })} />
+          Email me at <span className="font-medium">{v.email}</span>
+        </label>
+        <Field
+          label="Telegram chat ID"
+          htmlFor="tg-chat"
+          hint="Start a chat with the shop's alert bot, then ask an admin for your chat ID (or message @userinfobot). Leave empty for no Telegram."
+        >
+          <Input id="tg-chat" inputMode="numeric" value={v.telegram_chat_id} onChange={(e) => setV({ ...v, telegram_chat_id: e.target.value.trim() })} className="w-56" />
+        </Field>
+        <fieldset>
+          <legend className="text-sm font-medium">Send me</legend>
+          <div className="mt-2 flex flex-col gap-2">
+            {KINDS.map((k) => (
+              <label key={k} className="flex items-center gap-2 text-sm">
+                <input type="checkbox" className="size-4" checked={v.kinds.includes(k)} onChange={(e) => toggle(k, e.target.checked)} />
+                {ALERT_KIND_LABEL[k]}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      </div>
+      {save.isError && (
+        <div className="mt-4">
+          <ErrorNote error={save.error} />
+        </div>
+      )}
+      <div className="mt-5 flex flex-wrap gap-2">
+        <Button tone="primary" disabled={!dirty} busy={save.isPending} onClick={() => save.mutate(v)}>
+          Save alerts
+        </Button>
+        <Button disabled={dirty} busy={test.isPending} onClick={() => test.mutate()} title={dirty ? "Save first" : undefined}>
+          Send me a test
+        </Button>
+      </div>
+      {test.isError && (
+        <div className="mt-3">
+          <ErrorNote error={test.error} />
+        </div>
+      )}
+      {test.data && (
+        <ul className="mt-3 text-sm text-ink-2">
+          {test.data.map((r) => (
+            <li key={r.channel}>
+              {r.channel === "email" ? "Email" : "Telegram"}: <span className={r.result === "failed" ? "text-danger" : ""}>{RESULT[r.result]}</span>
+              {r.error && r.result === "failed" ? ` (${r.error})` : ""}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

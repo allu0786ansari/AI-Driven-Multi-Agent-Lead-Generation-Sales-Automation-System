@@ -7,7 +7,10 @@ Phase 2 (from Week 7) makes it a tool for a sales team: one business, several
 people, Admin and Salesperson roles. From Week 8 every lead has one owner: admins
 give out new leads (with a capacity limit), salespeople bring their own customers
 through a personal WhatsApp link, and each salesperson earns credits by fixed
-rules and has their own performance page.
+rules and has their own performance page. From Week 9 admins run the business
+settings, templates, message prices and alert routing from the dashboard, and
+repeated wrong passwords lock an account until it cools down or an admin
+unlocks it.
 
 ## Documents
 

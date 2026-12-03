@@ -14,7 +14,7 @@ from sqlalchemy import ColumnElement, and_, exists, func, select
 from sqlalchemy.orm import Session, aliased
 
 from app.db.base import utcnow
-from app.db.models import Lead, Notification, NotificationRead
+from app.db.models import Lead, Notification, NotificationDelivery, NotificationRead, User
 from app.domain.principal import Principal
 from app.domain.roles import Permission
 
@@ -91,3 +91,24 @@ class NotificationService:
             self._session.add(NotificationRead(notification_id=nid, user_id=self._me.user_id, read_at=now))
         self._session.flush()
         return len(found)
+
+    def deliveries(self, notification_ids: list[str]) -> dict[str, list[dict[str, str | None]]]:
+        """Who each alert went to by email / Telegram (Week 9). Names only; never the addresses."""
+        if not notification_ids:
+            return {}
+        rows = self._session.execute(
+            select(NotificationDelivery, User.name, User.email)
+            .outerjoin(User, User.user_id == NotificationDelivery.user_id)
+            .where(
+                NotificationDelivery.notification_id.in_(notification_ids),
+                NotificationDelivery.business_id == self._me.business_id,
+            )
+            .order_by(NotificationDelivery.created_at)
+        ).all()
+        out: dict[str, list[dict[str, str | None]]] = {}
+        for d, name, email in rows:
+            who = (name or email) if d.user_id else "Shop address"
+            out.setdefault(d.notification_id, []).append(
+                {"to": who, "channel": d.channel, "status": d.status, "error": d.error}
+            )
+        return out

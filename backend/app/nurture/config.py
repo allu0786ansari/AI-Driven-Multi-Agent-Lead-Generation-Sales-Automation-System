@@ -9,11 +9,12 @@ from __future__ import annotations
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from app.db.models import BusinessSetting
+from app.db.models import Lead
+from app.services.settings_store import SettingsSection
 
-SETTINGS_KEY = "nurture"
 Param = Literal["first_name", "product", "offer"]
 
 
@@ -62,16 +63,27 @@ class NurtureConfig(BaseModel):
         return [s for s in self.steps if self.offer_text.strip() or not s.needs_offer]
 
 
+class NurtureSection(SettingsSection[NurtureConfig]):
+    def after_save(
+        self,
+        session: Session,
+        business_id: str,
+        old: NurtureConfig,  # noqa: ARG002 - the hook's signature
+        new: NurtureConfig,  # noqa: ARG002
+    ) -> None:
+        """New rules: every lead's next follow-up is worked out again on the next pass."""
+        session.execute(
+            update(Lead).where(Lead.business_id == business_id).values(nurture_next_at=None, nurture_step=0)
+        )
+
+
+SECTION = NurtureSection("nurture", NurtureConfig, title="Follow-ups")
+
+
 def get_config(session: Session, business_id: str) -> NurtureConfig:
-    row = session.get(BusinessSetting, (business_id, SETTINGS_KEY))
-    return NurtureConfig.model_validate(row.value) if row else NurtureConfig()
+    return SECTION.load(session, business_id)
 
 
 def save_config(session: Session, business_id: str, config: NurtureConfig) -> None:
-    row = session.get(BusinessSetting, (business_id, SETTINGS_KEY))
-    value = config.model_dump(mode="json")
-    if row is None:
-        session.add(BusinessSetting(business_id=business_id, key=SETTINGS_KEY, value=value))
-    else:
-        row.value = value
-    session.flush()
+    """Without audit or re-planning: for tests and scripts. Admins save through SECTION.save()."""
+    SECTION.write(session, business_id, config)

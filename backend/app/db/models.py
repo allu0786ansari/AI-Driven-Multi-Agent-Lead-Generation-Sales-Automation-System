@@ -450,3 +450,60 @@ class NotificationRead(Base):
     )
     user_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"), primary_key=True)
     read_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class AlertPreference(Base):
+    """How one person wants alerts outside the dashboard (Week 9, D-050).
+
+    Email always goes to their sign-in address (an admin sets it on the Team page),
+    so a customer's details can't be routed to an outside inbox. No row = email on,
+    every kind.
+    """
+
+    __tablename__ = "alert_preferences"
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"), primary_key=True)
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.business_id"))
+    email_on: Mapped[bool] = mapped_column(Boolean, default=True)
+    telegram_chat_id: Mapped[str] = mapped_column(String(64), default="")
+    kinds: Mapped[list[str]] = mapped_column(JSON, default=list)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+
+class NotificationDelivery(Base):
+    """One alert to one address on one channel (Week 9, D-050). Retried on its own."""
+
+    __tablename__ = "notification_deliveries"
+    __table_args__ = (
+        UniqueConstraint("notification_id", "channel", "address"),
+        Index(None, "notification_id"),
+    )
+
+    delivery_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.business_id"))
+    notification_id: Mapped[str] = mapped_column(ForeignKey("notifications.notification_id"))
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.user_id"))  # null = the shop's own address
+    channel: Mapped[str] = mapped_column(String(16))  # email | telegram
+    address: Mapped[str] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(String(16), default="queued")  # queued | sent | logged | failed
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class SignInAttempt(Base):
+    """Every sign-in attempt, for the lockout rules and for checking later (Week 9, D-052).
+
+    Not tied to a business: the email may not exist. Kept 30 days.
+    """
+
+    __tablename__ = "sign_in_attempts"
+    __table_args__ = (Index(None, "email", "created_at"), Index(None, "ip", "created_at"))
+
+    attempt_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    email: Mapped[str] = mapped_column(String(255))  # lower-case, as typed
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    outcome: Mapped[str] = mapped_column(String(16))  # SignInOutcome
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

@@ -35,6 +35,7 @@ from app.db.base import utcnow
 from app.db.enums import ConsentType, Direction, LeadSource, LeadStatus, NotificationKind, Sender
 from app.db.models import ConsentEvent, Lead, LeadActivity, Message, Notification
 from app.qualify.config import get_config as get_qualification
+from app.services.business_settings import RATES
 
 RE_ENGAGE_WINDOW = timedelta(days=7)
 RESPONSE_TARGET_SECONDS = 60
@@ -262,7 +263,7 @@ def costs(session: Session, business_id: str, days: int = 30, now: datetime | No
     captured = len(leads)
     qualified = sum(1 for lead in leads if (lead.qualification_score or 0) >= rules.warm_threshold)
     bought = sum(1 for lead in leads if lead.status == LeadStatus.CONVERTED)
-    service_rate = Decimal(str(get_settings().wa_rate_service_inr))
+    service_rate = RATES.load(session, business_id).service
     free_entry = by_category.get("free_entry", {}).get("messages", 0)
 
     def per(n: int) -> Decimal | None:

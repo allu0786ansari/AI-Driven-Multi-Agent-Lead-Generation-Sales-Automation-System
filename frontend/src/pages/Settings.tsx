@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useParams } from "react-router-dom";
 import { useToast } from "../components/toasts";
 import { Button, ErrorNote, Field, Input, PageHeader, Select, Spinner } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { dateTime, displayName, TEMPLATE_LABEL } from "../lib/format";
+import { AlertRouting, BusinessProfile, Messaging, Rates, Templates } from "./SettingsAdmin";
 import type { NurtureConfig, NurtureParam, Product, QualificationConfig, Slot, Template, Upcoming } from "../lib/types";
 
 const WEIGHT_LABEL: Record<string, string> = {
@@ -32,8 +34,8 @@ const SLOT_LABEL: Record<Slot, string> = {
   budget: "Budget",
 };
 
-/** A settings section. `editable={false}` shows it read-only (salespeople; the server refuses changes too). */
-function Block({ title, intro, children, editable = true }: { title: string; intro: string; children: ReactNode; editable?: boolean }) {
+/** A settings section. `editable={false}` shows it read-only (the server refuses changes too). */
+export function Block({ title, intro, children, editable = true }: { title: string; intro: string; children: ReactNode; editable?: boolean }) {
   return (
     <section className="border-b border-rule px-5 py-8 md:px-8">
       <h2 className="text-[19px] font-semibold">{title}</h2>
@@ -46,16 +48,56 @@ function Block({ title, intro, children, editable = true }: { title: string; int
   );
 }
 
+/** Settings sections, each at /settings/<key> (Week 9). */
+export const SECTIONS: { key: string; label: string; render: () => ReactNode }[] = [
+  { key: "business", label: "Business", render: () => <BusinessProfile /> },
+  { key: "scoring", label: "Questions and scoring", render: () => <Qualification /> },
+  { key: "leads", label: "Giving out leads", render: () => <LeadAssignment /> },
+  { key: "follow-ups", label: "Follow-ups", render: () => <FollowUps /> },
+  { key: "replies", label: "Replies and comments", render: () => <Messaging /> },
+  { key: "templates", label: "WhatsApp templates", render: () => <Templates /> },
+  { key: "prices", label: "Message prices", render: () => <Rates /> },
+  { key: "alerts", label: "Who gets alerts", render: () => <AlertRouting /> },
+  { key: "links", label: "Post and ad links", render: () => <ContentLinks /> },
+  { key: "system", label: "System", render: () => <System /> },
+];
+
 export function Settings() {
+  const { section } = useParams();
+  const current = SECTIONS.find((s) => s.key === section) ?? SECTIONS[0];
+  const activeLink = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    // On a phone the sections are a row that scrolls sideways: keep the open one in view.
+    activeLink.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [current.key]);
   return (
-    <div className="h-full overflow-y-auto bg-sheet">
+    <div className="flex h-full flex-col bg-sheet">
       <PageHeader title="Settings" />
-      <div className="max-w-3xl">
-        <Qualification />
-        <FollowUps />
-        <LeadAssignment />
-        <ContentLinks />
-        <System />
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <nav aria-label="Settings sections" className="shrink-0 border-b border-rule md:w-56 md:overflow-y-auto md:border-r md:border-b-0 md:py-4">
+          <ul className="flex gap-0.5 overflow-x-auto px-3 [scrollbar-width:none] md:flex-col md:gap-0 md:px-2">
+            {SECTIONS.map((s) => {
+              const active = s.key === current.key;
+              return (
+                <li key={s.key} className="shrink-0">
+                  <Link
+                    ref={active ? activeLink : undefined}
+                    to={`/settings/${s.key}`}
+                    aria-current={active ? "page" : undefined}
+                    className={`block border-b-2 px-2 pt-2 pb-2.5 text-sm font-medium whitespace-nowrap md:rounded-md md:border-b-0 md:px-3 md:py-2 ${
+                      active ? "border-ink text-ink md:bg-ink/5" : "border-transparent text-ink-3 hover:text-ink"
+                    }`}
+                  >
+                    {s.label}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="max-w-3xl">{current.render()}</div>
+        </div>
       </div>
     </div>
   );

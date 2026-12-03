@@ -193,9 +193,14 @@ def test_admin_assigns_and_it_is_logged(
             and audit.target_id == lead.lead_id
         )
         note = s.scalar(select(Notification).where(Notification.kind == "lead_assigned"))
-        assert note.status == "logged" and "Speaks Tamil" in note.body  # dashboard only, not emailed
+        assert note.status == "queued" and "Speaks Tamil" in note.body
+    # Week 9: sent to the new owner only (log mode: written to the log), never to the shop address.
+    from app.alerts.notify import deliver_notifications
+
+    deliver_notifications()
     alerts = client.get("/api/notifications", headers=sales_headers).json()
     assert [a["kind"] for a in alerts] == ["lead_assigned"]
+    assert alerts[0]["sent_to"] == [{"to": "Ravi", "channel": "email", "status": "logged", "error": None}]
     # Only admins assign; salespeople can't even see the menu.
     assert _assign(client, sales_headers, lead.lead_id, None).status_code == 403
     # Admins and deactivated people can't be given leads.

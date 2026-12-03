@@ -1,0 +1,183 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import type { Notification } from "../lib/types";
+import { Account } from "./Account";
+import { deliveryText } from "./Alerts";
+import { Products } from "./Products";
+import { Settings } from "./Settings";
+import { Team } from "./Team";
+import { member, person, serve, signedIn, wrap, wrapAt } from "./testkit";
+
+signedIn();
+
+const rates = { marketing: "0.8631", utility: "0.12", service: "0.12", currency: "INR", note: "" };
+
+describe("Settings sections (Week 9)", () => {
+  it("opens on Business, moves between sections and saves a whole section", async () => {
+    const user = userEvent.setup();
+    const calls = serve({
+      "GET /api/auth/me": person("admin"),
+      "GET /api/settings/business": { business_name: "Sharma Kitchen", product_category: "Kitchen" },
+      "GET /api/settings/rates": rates,
+      "PUT /api/settings/rates": (_u: string, init?: RequestInit) => JSON.parse(String(init?.body)),
+    });
+    wrapAt("/settings", "/settings/:section?", <Settings />);
+    expect(await screen.findByLabelText("Business name")).toHaveValue("Sharma Kitchen");
+    const nav = screen.getByRole("navigation", { name: "Settings sections" });
+    expect(within(nav).getByRole("link", { name: "Business" })).toHaveAttribute("aria-current", "page");
+    await user.click(within(nav).getByRole("link", { name: "Message prices" }));
+    const marketing = await screen.findByLabelText("Marketing template (₹)");
+    expect(screen.getByRole("button", { name: "Save prices" })).toBeDisabled();
+    await user.clear(marketing);
+    await user.type(marketing, "0.95");
+    await user.click(screen.getByRole("button", { name: "Save prices" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ ...rates, marketing: "0.95" });
+  });
+
+  it("warns about templates that would make sends fail", async () => {
+    serve({
+      "GET /api/auth/me": person("admin"),
+      "GET /api/templates": {
+        source: "settings",
+        error: null,
+        problems: ['Follow-up 3 (after 10 days) uses "nurture_last_check", which is not in the template list.'],
+        templates: [{ name: "lead_form_welcome", language: "en", category: "marketing", status: "not checked", body: "Hi {{1}}, {{2}}", param_count: 2, used_for: ["Lead form welcome"] }],
+      },
+      "GET /api/settings/templates": { templates: [{ name: "lead_form_welcome", language: "en", category: "marketing", body: "Hi {{1}}, {{2}}" }] },
+    });
+    wrapAt("/settings/templates", "/settings/:section?", <Settings />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Messages using these will fail");
+    expect(alert).toHaveTextContent("nurture_last_check");
+    expect(screen.getByRole("cell", { name: "Lead form welcome" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Text of lead_form_welcome")).toHaveValue("Hi {{1}}, {{2}}");
+  });
+});
+
+describe("Team page: sign-in lockout", () => {
+  it("shows a locked person and unlocks them", async () => {
+    const user = userEvent.setup();
+    const locked = member({ user_id: "u-ravi", email: "ravi@shop.in", name: "Ravi", locked_until: new Date(Date.now() + 15 * 60_000).toISOString(), failed_sign_ins: 5 });
+    const calls = serve({
+      "GET /api/auth/me": person("admin"),
+      "GET /api/team": [locked],
+      "POST /api/team/u-ravi/unlock": { ...locked, locked_until: null, failed_sign_ins: 0 },
+    });
+    wrap(<Team />);
+    expect(await screen.findByText(/Locked until \d{1,2}:\d{2}.* after 5 wrong passwords/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Unlock" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/team/u-ravi/unlock")).toBe(true));
+  });
+});
+
+describe("Alerts: who got it", () => {
+  const n = (over: Partial<Notification>): Notification => ({
+    notification_id: "n1", lead_id: "l1", kind: "hot_lead", title: "Hot", body: "", status: "sent", channels_sent: [], error: null,
+    created_at: "2026-12-04T10:00:00Z", sent_at: null, read_at: null, ...over,
+  }); // prettier-ignore
+  it("names the people and channels, never addresses", () => {
+    expect(
+      deliveryText(
+        n({
+          sent_to: [
+            { to: "Ravi", channel: "email", status: "sent", error: null },
+            { to: "Shop address", channel: "telegram", status: "failed", error: "telegram: 401" },
+          ],
+        }),
+      ),
+    ).toBe("Email to Ravi, Telegram to Shop address (failed)");
+    expect(deliveryText(n({ status: "logged", sent_to: [{ to: "Meena", channel: "email", status: "logged", error: null }] }))).toBe(
+      "Email to Meena (test mode, not sent)",
+    );
+    expect(deliveryText(n({ status: "logged", sent_to: [] }))).toBe("Shown here only");
+    expect(deliveryText(n({ status: "sent", channels_sent: ["email"] }))).toBe("Also sent by email"); // alerts from before Week 9
+  });
+});
+
+describe("Your alerts (You page)", () => {
+  it("saves your choices and sends a test", async () => {
+    const user = userEvent.setup();
+    const prefs = { email_on: true, telegram_chat_id: "", kinds: ["hot_lead", "handoff", "customer_replied", "message_failed", "lead_assigned"], email: "ravi@shop.in", mode: "log", channels: ["email", "telegram"] };
+    const calls = serve({
+      "GET /api/auth/me": person("salesperson"),
+      "GET /api/me/alerts": prefs,
+      "PUT /api/me/alerts": (_u: string, init?: RequestInit) => ({ ...prefs, ...JSON.parse(String(init?.body)) }),
+      "POST /api/me/alerts/test": [
+        { channel: "email", result: "logged", error: "Alerts are in log mode (ALERTS_MODE=log)." },
+        { channel: "telegram", result: "logged", error: null },
+      ],
+    });
+    wrap(<Account />);
+    expect(await screen.findByText("ravi@shop.in", { selector: "span" })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Telegram chat ID"), "5551234");
+    await user.click(screen.getByLabelText("A customer writes while a person is handling them"));
+    expect(screen.getByRole("button", { name: "Send me a test" })).toBeDisabled(); // save first
+    await user.click(screen.getByRole("button", { name: "Save alerts" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({
+      email_on: true,
+      telegram_chat_id: "5551234",
+      kinds: ["hot_lead", "handoff", "message_failed", "lead_assigned"],
+    });
+    await user.click(await screen.findByRole("button", { name: "Send me a test" }));
+    expect(await screen.findByText(/Telegram:/)).toHaveTextContent("written to the server log (test mode)");
+  });
+});
+
+describe("Products: import a catalog file", () => {
+  it("previews the file, then imports it", async () => {
+    const user = userEvent.setup();
+    const preview = {
+      ok: true, applied: false, created: 1, updated: 1, unchanged: 3, errors: 0,
+      rows: [
+        { row: 2, sku: "AF-6L", action: "update", changes: ["price"], errors: [] },
+        { row: 3, sku: "NEW-1", action: "create", changes: [], errors: [] },
+        { row: 4, sku: "K-1", action: "unchanged", changes: [], errors: [] },
+      ],
+    }; // prettier-ignore
+    const calls = serve({
+      "GET /api/auth/me": person("admin"),
+      "GET /api/products": [],
+      "POST /api/products/import?apply=false": preview,
+      "POST /api/products/import?apply=true": { ...preview, applied: true },
+    });
+    wrap(<Products />);
+    await screen.findByRole("button", { name: "Import" });
+    const file = new File(["sku,name,category,price\nNEW-1,Iron,Irons,999\n"], "catalog.csv", { type: "text/csv" });
+    fireEvent.change(screen.getByLabelText("Catalog file to import"), { target: { files: [file] } });
+    const dialog = await screen.findByRole("dialog", { name: "Import catalog" });
+    expect(await within(dialog).findByText("1 new, 1 changed, 3 the same.", { exact: false })).toBeInTheDocument();
+    expect(within(dialog).getByText("Changed: price")).toBeInTheDocument();
+    expect(within(dialog).queryByText("K-1")).toBeNull(); // unchanged rows aren't listed
+    await user.click(within(dialog).getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/products/import?apply=true")).toBe(true));
+    expect(calls.find((c) => c.url === "/api/products/import?apply=true")?.body).toBeInstanceOf(FormData);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("can't import a file with errors", async () => {
+    serve({
+      "GET /api/auth/me": person("admin"),
+      "GET /api/products": [],
+      "POST /api/products/import?apply=false": {
+        ok: false, applied: false, created: 0, updated: 0, unchanged: 0, errors: 1,
+        rows: [{ row: 3, sku: "BAD-1", action: "error", changes: [], errors: ["price: Input should be greater than 0"] }],
+      },
+    }); // prettier-ignore
+    wrap(<Products />);
+    await screen.findByRole("button", { name: "Import" });
+    fireEvent.change(screen.getByLabelText("Catalog file to import"), { target: { files: [new File(["x"], "c.csv")] } });
+    const dialog = await screen.findByRole("dialog", { name: "Import catalog" });
+    expect(await within(dialog).findByText(/Error: price: Input should be greater than 0/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Import" })).toBeDisabled();
+  });
+
+  it("is not offered to salespeople, who can still export", async () => {
+    serve({ "GET /api/auth/me": person("salesperson"), "GET /api/products": [] });
+    wrap(<Products />);
+    expect(await screen.findByRole("button", { name: "Export" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
+  });
+});

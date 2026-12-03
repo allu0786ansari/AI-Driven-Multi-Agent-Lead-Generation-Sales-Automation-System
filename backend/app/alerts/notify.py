@@ -18,10 +18,11 @@ from app.alerts.senders import AlertSendError, get_alert_senders
 from app.config import get_settings
 from app.db.base import utcnow
 from app.db.enums import NotificationKind, NotificationStatus
-from app.db.models import Lead, Message, Notification
+from app.db.models import Lead, Message, Notification, NotificationDelivery
 from app.db.session import session_scope
 from app.qualify.agent import current_slots
 from app.qualify.scoring import summarize
+from app.services.alert_routing import AlertRouter
 
 log = logging.getLogger(__name__)
 
@@ -93,7 +94,10 @@ def notify(
     last_message: str | None = None,
     dashboard_only: bool = False,
 ) -> Notification:
-    """`dashboard_only`: shown in the dashboard, not sent by email/Telegram (Week 8: "lead assigned")."""
+    """`dashboard_only`: shown in the dashboard, never sent by email/Telegram.
+
+    Otherwise the worker sends it to the people app/services/alert_routing.py picks (Week 9).
+    """
     existing = session.scalar(select(Notification).where(Notification.idempotency_key == idempotency_key))
     if existing is not None:
         return existing
@@ -127,8 +131,32 @@ def deliver_notifications(limit: int = 20) -> dict[str, int]:
     return counts
 
 
+def _plan(session: Session, note: Notification) -> list[NotificationDelivery]:
+    """Who gets this alert by email / Telegram (app/services/alert_routing.py), as delivery rows."""
+    lead = session.get(Lead, note.lead_id) if note.lead_id else None
+    rows = [
+        NotificationDelivery(
+            business_id=note.business_id,
+            notification_id=note.notification_id,
+            user_id=r.user_id,
+            channel=r.channel,
+            address=r.address,
+        )
+        for r in AlertRouter(session, note.business_id).recipients(note.kind, lead)
+    ]
+    session.add_all(rows)
+    session.flush()
+    return rows
+
+
 def _deliver_one(notification_id: str) -> str:
-    senders = get_alert_senders()
+    """Send one alert to each of its recipients that is due. Each recipient is retried on its own.
+
+    The first time, the recipients are planned (an alert queued before the Week 9
+    upgrade is planned the same way). Statuses: queued while any recipient is still
+    to be tried; sent when at least one got it; logged in ALERTS_MODE=log or when
+    nobody is to be sent it; failed when every recipient failed.
+    """
     with session_scope() as s:
         # Claim: only one worker may send it.
         claimed = s.execute(
@@ -142,32 +170,63 @@ def _deliver_one(notification_id: str) -> str:
     if not claimed:
         return "skipped"
 
+    live = get_settings().alerts_mode == "live"
+    senders = get_alert_senders()
     with session_scope() as s:
         note = s.get(Notification, notification_id)
-        if not senders:
-            log.warning("ALERT %s | %s", note.title, note.body.replace("\n", " | "))
-            note.status = NotificationStatus.LOGGED
-            note.sent_at = utcnow()
-            return note.status
-        done = set(note.channels_sent or [])
-        errors = []
-        for sender in senders:
-            if sender.name in done:
+        deliveries = list(
+            s.scalars(
+                select(NotificationDelivery).where(NotificationDelivery.notification_id == notification_id)
+            )
+        )
+        if not deliveries:
+            deliveries = _plan(s, note)
+        now = utcnow()
+        for d in deliveries:
+            if d.status != NotificationStatus.QUEUED or d.next_attempt_at > now:
+                continue
+            d.attempts += 1
+            if not live:
+                log.warning(
+                    "ALERT to %s %s | %s | %s",
+                    d.channel,
+                    d.address,
+                    note.title,
+                    note.body.replace("\n", " | "),
+                )
+                d.status, d.sent_at = NotificationStatus.LOGGED, now
+                continue
+            sender = senders.get(d.channel)
+            if sender is None:
+                d.status, d.error = NotificationStatus.FAILED, f"{d.channel} alerts are not set up"
                 continue
             try:
-                sender.send(note.title, note.body)
-                done.add(sender.name)
+                sender.send(d.address, note.title, note.body)
+                d.status, d.sent_at, d.error = NotificationStatus.SENT, now, None
             except AlertSendError as exc:
-                errors.append(str(exc))
-        note.channels_sent = sorted(done)
-        note.error = "; ".join(errors) or None
-        if not errors:
-            note.status = NotificationStatus.SENT
-            note.sent_at = utcnow()
-        elif note.attempts >= MAX_ATTEMPTS:
-            note.status = NotificationStatus.SENT if done else NotificationStatus.FAILED
-        else:
+                d.error = str(exc)[:1000]
+                if d.attempts >= MAX_ATTEMPTS:
+                    d.status = NotificationStatus.FAILED
+                else:
+                    d.next_attempt_at = now + timedelta(seconds=30 * 2 ** (d.attempts - 1))
+
+        if not deliveries:
+            log.warning("ALERT (nobody to send it to) %s", note.title)
+        pending = [d for d in deliveries if d.status == NotificationStatus.QUEUED]
+        sent = [d for d in deliveries if d.status == NotificationStatus.SENT]
+        note.channels_sent = sorted({d.channel for d in sent})
+        note.error = "; ".join(f"{d.channel}: {d.error}" for d in deliveries if d.error) or None
+        if pending:
             note.status = NotificationStatus.QUEUED
-            note.next_attempt_at = utcnow() + timedelta(seconds=30 * 2 ** (note.attempts - 1))
-        log.info("alert delivery", extra={"status": note.status, "channels": note.channels_sent})
+            note.next_attempt_at = min(d.next_attempt_at for d in pending)
+        elif sent:
+            note.status, note.sent_at = NotificationStatus.SENT, now
+        elif all(d.status == NotificationStatus.LOGGED for d in deliveries):
+            note.status, note.sent_at = NotificationStatus.LOGGED, now
+        else:
+            note.status = NotificationStatus.FAILED
+        log.info(
+            "alert delivery",
+            extra={"status": note.status, "channels": note.channels_sent, "recipients": len(deliveries)},
+        )
         return note.status

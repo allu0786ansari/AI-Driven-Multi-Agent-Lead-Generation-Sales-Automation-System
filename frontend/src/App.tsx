@@ -72,7 +72,7 @@ export default function App() {
                 />
                 <Route path="/products" element={<Products />} />
                 <Route
-                  path="/settings"
+                  path="/settings/:section?"
                   element={
                     <Guard permission="settings.view">
                       <Settings />

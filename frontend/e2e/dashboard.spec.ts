@@ -9,6 +9,12 @@ const SHOTS = "e2e/screenshots";
 
 test.describe.configure({ mode: "serial" });
 
+/** Settings opens on Business (Week 9); the other sections are in its own list. */
+async function openSettings(page: Page, section: string) {
+  await page.getByRole("navigation", { name: "Main" }).first().getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name: section }).click();
+}
+
 async function signIn(page: Page) {
   await page.goto("/login");
   await page.getByLabel("Email").fill(EMAIL);
@@ -143,7 +149,7 @@ test("products: add one and check the assistant finds it", async ({ page }) => {
 
 test("settings: change when a lead counts as hot", async ({ page }) => {
   await signIn(page);
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page, "Questions and scoring");
   await page.getByLabel("Hot from").fill("65");
   await page.getByRole("button", { name: "Save scoring and questions" }).click();
   await expect(page.getByText("Saved. New scores apply", { exact: false })).toBeVisible();
@@ -159,7 +165,7 @@ test("settings: change when a lead counts as hot", async ({ page }) => {
 
 test("follow-ups: a quiet customer who agreed gets one, shown in the conversation", async ({ page }) => {
   await signIn(page);
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page, "Follow-ups");
   const planned = page.getByRole("heading", { name: "Planned next" }).locator("../..");
   await expect(planned.getByText("Arjun Mehta")).toBeVisible(); // said "Haan" to the opt-in question
   // Make the first follow-up due after ~9 seconds, at any hour, then check now.
@@ -179,7 +185,7 @@ test("follow-ups: a quiet customer who agreed gets one, shown in the conversatio
   await page.getByRole("button", { name: "Save follow-ups" }).click();
   await expect(page.getByRole("button", { name: "Save follow-ups" })).toBeDisabled();
 
-  await page.getByRole("link", { name: "Leads" }).click();
+  await page.getByRole("navigation", { name: "Main" }).first().getByRole("link", { name: /Leads/ }).click();
   const list = page.getByRole("region", { name: "Leads" });
   await list.getByRole("tab", { name: /All/ }).click();
   await list.getByRole("link", { name: /Arjun Mehta/ }).click();
@@ -338,6 +344,106 @@ test("week 8: own link, admin assignment, credits and performance", async ({ pag
   await expect(row.getByRole("cell").nth(2)).toHaveText("27");
   await page.screenshot({ path: `${SHOTS}/21-team-performance.png`, fullPage: true });
   await asha.context().close();
+});
+
+test("week 9: business name, templates, prices, alerts, lockout and catalog files", async ({ page, browser }) => {
+  await signIn(page);
+  const nav = page.getByRole("navigation", { name: "Main" }).first();
+
+  // Business: the name the assistant uses, shown at the top for everyone.
+  await openSettings(page, "Business");
+  const businessName = page.getByLabel("Business name");
+  const original = await businessName.inputValue();
+  await businessName.fill(`${original} Chennai`);
+  await page.getByRole("button", { name: "Save business" }).click();
+  await expect(nav.getByText(`${original} Chennai`)).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/22-settings-business.png` });
+  await businessName.fill(original);
+  await page.getByRole("button", { name: "Save business" }).click();
+  await expect(nav.getByText(original, { exact: true })).toBeVisible();
+
+  // Templates: where each is used, nothing that would fail.
+  await page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name: "WhatsApp templates" }).click();
+  await expect(page.getByText("Every template in use is listed with the right number of values.")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Lead form welcome" })).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/23-settings-templates.png`, fullPage: true });
+
+  // Prices: saved and still there after a reload.
+  await page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name: "Message prices" }).click();
+  const marketing = page.getByLabel("Marketing template (₹)");
+  const rate = await marketing.inputValue();
+  await marketing.fill("0.95");
+  await page.getByRole("button", { name: "Save prices" }).click();
+  await expect(page.getByText("Saved. Messages from now on use the new prices", { exact: false })).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Marketing template (₹)")).toHaveValue("0.95");
+  await page.getByLabel("Marketing template (₹)").fill(rate);
+  await page.getByRole("button", { name: "Save prices" }).click();
+  await expect(page.getByRole("button", { name: "Save prices" })).toBeDisabled();
+
+  // Alerts show who got them (test mode here: written to the log, not sent).
+  await nav.getByRole("link", { name: /Alerts/ }).click();
+  await expect(page.getByText(/Email to .+ \(test mode, not sent\)/).first()).toBeVisible();
+
+  // Lockout: five wrong passwords lock a new colleague out, until an admin unlocks them.
+  await nav.getByRole("link", { name: "Team" }).click();
+  await page.getByRole("button", { name: "Add a person" }).click();
+  const stamp = String(Date.now()).slice(-6);
+  const email = `dev.${stamp}@store.test`;
+  await page.getByLabel("Name").fill(`Dev ${stamp}`);
+  await page.getByLabel(/^Email/).fill(email);
+  await page.getByRole("button", { name: "Add and make a password" }).click();
+  const temporary = (await page.getByTestId("temporary-password").textContent())!.trim();
+  const dev = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  await dev.goto("/login");
+  await dev.getByLabel("Email").fill(email);
+  for (let i = 0; i < 5; i++) {
+    await dev.getByLabel("Password").fill(`guess-${i}`);
+    await dev.getByRole("button", { name: "Sign in" }).click();
+    await expect(dev.getByRole("alert")).toHaveText("Incorrect email or password");
+  }
+  await dev.getByLabel("Password").fill(temporary);
+  await dev.getByRole("button", { name: "Sign in" }).click();
+  await expect(dev.getByRole("alert")).toContainText("Too many failed sign-ins. Try again in 15 minutes");
+  await page.reload();
+  const row = page.getByRole("row", { name: new RegExp(`Dev ${stamp}`) });
+  await expect(row.getByText(/Locked until .* after 5 wrong passwords/)).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/24-team-locked.png` });
+  await row.getByRole("button", { name: "Unlock" }).click();
+  await expect(row.getByText(/Locked until/)).toHaveCount(0);
+  await dev.getByRole("button", { name: "Sign in" }).click();
+  await dev.getByLabel("Current password").fill(temporary);
+  await dev.getByLabel("New password", { exact: true }).fill("dev-own-password");
+  await dev.getByLabel("New password again").fill("dev-own-password");
+  await dev.getByRole("button", { name: "Save and continue" }).click();
+  await expect(dev.getByRole("heading", { name: "My leads" })).toBeVisible();
+
+  // Their own alerts: Telegram too, not every kind; then a test alert.
+  await dev.goto("/account");
+  await dev.getByLabel("Telegram chat ID").fill("5551234");
+  await dev.getByLabel("A customer writes while a person is handling them").uncheck();
+  await dev.getByRole("button", { name: "Save alerts" }).click();
+  await dev.getByRole("button", { name: "Send me a test" }).click();
+  await expect(dev.getByText(/Telegram:/)).toContainText("written to the server log (test mode)");
+  await dev.screenshot({ path: `${SHOTS}/25-your-alerts.png`, fullPage: true });
+  await page.reload();
+  await expect(page.getByRole("row", { name: new RegExp(`Dev ${stamp}`) })).toBeVisible();
+  await openSettings(page, "Who gets alerts");
+  await expect(page.getByRole("listitem").filter({ hasText: `Dev ${stamp}` })).toContainText("Email and Telegram");
+  await dev.context().close();
+
+  // Catalog: export for Excel, import it back - nothing changes.
+  await nav.getByRole("link", { name: "Products" }).click();
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export", exact: true }).click()]);
+  expect(file.suggestedFilename()).toMatch(/^catalog-\d{4}-\d{2}-\d{2}\.csv$/);
+  const saved = `${SHOTS}/catalog.csv`;
+  await file.saveAs(saved);
+  await page.getByLabel("Catalog file to import").setInputFiles(saved);
+  const dialog = page.getByRole("dialog", { name: "Import catalog" });
+  await expect(dialog.getByText(/^0 new, 0 changed, \d+ the same/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Import" })).toBeDisabled();
+  await page.screenshot({ path: `${SHOTS}/26-catalog-import.png` });
+  await dialog.getByRole("button", { name: "Cancel" }).click();
 });
 
 test.describe("phone", () => {

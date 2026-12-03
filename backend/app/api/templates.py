@@ -1,23 +1,33 @@
-"""WhatsApp message templates available to send from the dashboard (spec 3.2: GET /api/templates).
+"""WhatsApp message templates (spec 3.2: GET /api/templates; Week 9, D-049).
 
 Live mode with WHATSAPP_BUSINESS_ACCOUNT_ID set: read from Meta, with approval status.
-Otherwise: the templates this system uses (from settings), status "not checked".
+Otherwise: the template list kept in Settings -> WhatsApp templates (status "not checked").
+
+Either way each template says what it is used for here (the lead-form welcome, each
+follow-up), and `problems` lists what would make a send fail: a template that is used
+but missing, not approved, or given a different number of values than it has.
 """
 
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
+from typing import Annotated
 
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 from app.auth.deps import CurrentPrincipal, allow
 from app.config import get_settings
+from app.db.session import get_db
 from app.domain.roles import Permission
 from app.integrations.errors import ExternalAPIError
 from app.integrations.graph_http import request
+from app.nurture.config import get_config as nurture_config
+from app.services.business_settings import MESSAGING, TEMPLATES
 
 router = APIRouter(prefix="/api", tags=["templates"])
 
@@ -31,45 +41,49 @@ class TemplateOut(BaseModel):
     status: str  # APPROVED | PENDING | REJECTED | ... | not checked
     body: str | None = None
     param_count: int = 0
+    used_for: list[str] = []  # "Lead form welcome", "Follow-up 1 (after 2 days)" (Week 9)
 
 
 class TemplatesResponse(BaseModel):
     source: str  # meta | settings
     templates: list[TemplateOut]
     error: str | None = None
+    problems: list[str] = []  # Week 9
 
 
-# Bodies from docs/meta_setup.md (what we asked Meta to approve).
-KNOWN_BODIES = {
-    "lead_form_welcome": (
-        "Hi {{1}}, thanks for your interest in {{2}}! I'm the assistant for <Business Name>. "
-        "I can share prices, offers and delivery details right here on WhatsApp. What would you like to know?"
-    ),
-    "nurture_followup_1": "Hi {{1}}, just checking in about {{2}}. Do you have any questions I can answer?",
-    "nurture_offer": "Hi {{1}}, {{2}} is still available and we have a special offer this week: {{3}}.",
-    "nurture_last_check": (
-        "Hi {{1}}, this is our last reminder about {{2}}. If you're still interested, just reply."
-    ),
-}
+@dataclass(frozen=True)
+class Use:
+    label: str
+    name: str
+    values: int  # how many {{n}} values this use sends
 
 
 def _count_params(body: str | None) -> int:
     return len(set(_PARAM.findall(body or "")))
 
 
-def _from_settings() -> list[TemplateOut]:
-    s = get_settings()
-    names = [s.template_lead_form_welcome, "nurture_followup_1", "nurture_offer", "nurture_last_check"]
+def _uses(session: Session, business_id: str) -> list[Use]:
+    """Where this system sends templates, and with how many values."""
+    uses = [Use("Lead form welcome", MESSAGING.load(session, business_id).lead_form_template, 2)]
+    nurture = nurture_config(session, business_id)
+    if nurture.enabled:
+        for i, step in enumerate(nurture.steps, start=1):
+            days = f"{step.after_days:g}"
+            uses.append(Use(f"Follow-up {i} (after {days} days)", step.template, len(step.params)))
+    return uses
+
+
+def _from_list(session: Session, business_id: str) -> list[TemplateOut]:
     return [
         TemplateOut(
-            name=n,
-            language=s.template_language,
-            category="marketing",
+            name=t.name,
+            language=t.language,
+            category=t.category,
             status="not checked",
-            body=KNOWN_BODIES.get(n),
-            param_count=_count_params(KNOWN_BODIES.get(n)),
+            body=t.body,
+            param_count=t.param_count,
         )
-        for n in dict.fromkeys(names)
+        for t in TEMPLATES.load(session, business_id).templates
     ]
 
 
@@ -103,12 +117,45 @@ def _from_meta() -> list[TemplateOut]:
     return out
 
 
+def _annotate(templates: list[TemplateOut], uses: list[Use], checked: bool) -> list[str]:
+    """Fill `used_for` and return the problems. `checked`: the statuses come from Meta."""
+    problems: list[str] = []
+    by_name: dict[str, list[TemplateOut]] = {}
+    for t in templates:
+        by_name.setdefault(t.name, []).append(t)
+    for use in uses:
+        found = by_name.get(use.name)
+        if not found:
+            where = "at Meta" if checked else "in the template list"
+            problems.append(f'{use.label} uses "{use.name}", which is not {where}.')
+            continue
+        for t in found:
+            t.used_for.append(use.label)
+        t = found[0]
+        if checked and not any(x.status == "APPROVED" for x in found):
+            problems.append(f'{use.label} uses "{use.name}", which Meta has not approved ({t.status}).')
+        if t.body is not None and t.param_count != use.values:
+            problems.append(
+                f'{use.label} sends {use.values} value(s) but "{use.name}" has {t.param_count}: '
+                "WhatsApp will refuse it."
+            )
+    return problems
+
+
 @router.get("/templates", response_model=TemplatesResponse, dependencies=[allow(Permission.TEMPLATES_VIEW)])
-async def list_templates(me: CurrentPrincipal) -> TemplatesResponse:  # noqa: ARG001
+async def list_templates(me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]) -> TemplatesResponse:
     s = get_settings()
+    uses = await run_in_threadpool(_uses, db, me.business_id)
+    error = None
     if s.meta_api_mode == "live" and s.whatsapp_business_account_id and s.whatsapp_access_token:
         try:
-            return TemplatesResponse(source="meta", templates=await run_in_threadpool(_from_meta))
+            templates = await run_in_threadpool(_from_meta)
+            return TemplatesResponse(
+                source="meta", templates=templates, problems=_annotate(templates, uses, True)
+            )
         except ExternalAPIError as exc:
-            return TemplatesResponse(source="settings", templates=_from_settings(), error=str(exc))
-    return TemplatesResponse(source="settings", templates=_from_settings())
+            error = str(exc)
+    templates = await run_in_threadpool(_from_list, db, me.business_id)
+    return TemplatesResponse(
+        source="settings", templates=templates, error=error, problems=_annotate(templates, uses, False)
+    )

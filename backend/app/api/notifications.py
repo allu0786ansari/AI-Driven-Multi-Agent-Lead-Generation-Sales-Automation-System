@@ -17,6 +17,13 @@ from app.services.notifications import NotificationService
 router = APIRouter(prefix="/api/notifications", tags=["notifications"])
 
 
+class DeliveryOut(BaseModel):
+    to: str  # the person's name, or "Shop address"
+    channel: str
+    status: str
+    error: str | None = None
+
+
 class NotificationOut(BaseModel):
     notification_id: str
     lead_id: str | None
@@ -29,6 +36,7 @@ class NotificationOut(BaseModel):
     created_at: datetime
     sent_at: datetime | None
     read_at: datetime | None
+    sent_to: list[DeliveryOut] = []  # Week 9: who got it by email / Telegram (names, not addresses)
 
 
 @router.get("", response_model=list[NotificationOut], dependencies=[allow(Permission.NOTIFICATIONS)])
@@ -42,9 +50,16 @@ def list_notifications(
 
     A salesperson sees alerts about the leads they own; read/unread is per person.
     """
-    rows = NotificationService(db, me).latest(unread_only=unread, limit=limit)
+    service = NotificationService(db, me)
+    rows = service.latest(unread_only=unread, limit=limit)
+    sent_to = service.deliveries([n.notification_id for n, _ in rows])
     return [
-        NotificationOut.model_validate(n, from_attributes=True).model_copy(update={"read_at": read_at})
+        NotificationOut.model_validate(n, from_attributes=True).model_copy(
+            update={
+                "read_at": read_at,
+                "sent_to": [DeliveryOut(**d) for d in sent_to.get(n.notification_id, [])],
+            }
+        )
         for n, read_at in rows
     ]
 

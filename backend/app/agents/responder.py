@@ -21,7 +21,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agents.guardrails import render_placeholders, validate_reply
-from app.config import get_settings
 from app.db.models import Lead, Message
 from app.llm.base import ChatMessage, LLMError, generate_structured
 from app.llm.factory import get_llm_client
@@ -29,6 +28,7 @@ from app.qualify.slots import QualifySlots
 from app.rag.query import parse_price_constraints
 from app.rag.records import ProductRecord, format_price
 from app.rag.retrieve import RetrievedProduct, get_product_context, mentions_product
+from app.services.business_settings import MESSAGING, business_name
 
 log = logging.getLogger(__name__)
 
@@ -165,7 +165,7 @@ def generate_product_reply(
     next_question: str | None = None,
     retrieved: tuple[list[RetrievedProduct], list[str]] | None = None,
 ) -> ReplyOutcome:
-    settings = get_settings()
+    messaging = MESSAGING.load(session, lead.business_id)
     hits, notes = retrieved or retrieve_for_message(session, lead.business_id, customer_text)
     products = [h.product for h in hits]
 
@@ -180,7 +180,9 @@ def generate_product_reply(
         ChatMessage(
             "system",
             SYSTEM_PROMPT.format(
-                channel=channel_label, business=settings.business_name, max_words=settings.reply_max_words
+                channel=channel_label,
+                business=business_name(session, lead.business_id),
+                max_words=messaging.reply_max_words,
             ),
         ),
         ChatMessage(

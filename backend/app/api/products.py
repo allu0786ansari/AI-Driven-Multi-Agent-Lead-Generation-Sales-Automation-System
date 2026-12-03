@@ -7,13 +7,16 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.auth.deps import CurrentPrincipal, allow
-from app.catalog.loader import ProductIn
+from app.catalog import transfer
+from app.catalog.loader import ProductIn, import_catalog
+from app.db.base import utcnow
 from app.db.enums import StockStatus
 from app.db.models import Product
 from app.db.session import get_db
@@ -191,3 +194,84 @@ def delete_product(
     db.delete(p)  # its search vector is deleted with it (ON DELETE CASCADE)
     db.commit()
     return Response(status_code=204)
+
+
+# ------------------------------------------------------- import / export (Week 9, D-053)
+
+
+class ImportRowOut(BaseModel):
+    row: int
+    sku: str
+    action: str  # create | update | unchanged | error
+    changes: list[str]
+    errors: list[str]
+
+
+class ImportOut(BaseModel):
+    ok: bool  # no errors: the import can be applied
+    applied: bool
+    created: int
+    updated: int
+    unchanged: int
+    errors: int
+    rows: list[ImportRowOut]
+
+
+@router.get("/export", dependencies=[allow(Permission.CATALOG_VIEW)])
+def export_catalog(
+    me: CurrentPrincipal,
+    db: Annotated[Session, Depends(get_db)],
+    format: Annotated[str, Query(pattern="^(csv|json)$")] = "csv",  # noqa: A002
+) -> Response:
+    """The whole catalog as CSV (for Excel) or JSON (for scripts.load_catalog)."""
+    day = utcnow().date().isoformat()
+    if format == "json":
+        body, media = transfer.export_json(db, me.business_id), "application/json"
+    else:
+        body, media = transfer.export_csv(db, me.business_id), "text/csv; charset=utf-8"
+    return Response(
+        content=body.encode("utf-8"),
+        media_type=media,
+        headers={"Content-Disposition": f'attachment; filename="catalog-{day}.{format}"'},
+    )
+
+
+@router.post("/import", response_model=ImportOut, dependencies=[allow(Permission.CATALOG_MANAGE)])
+async def import_catalog_file(
+    me: CurrentPrincipal,
+    db: Annotated[Session, Depends(get_db)],
+    file: Annotated[UploadFile, File(description="A .csv or .json catalog, up to 2 MB")],
+    apply: bool = False,
+) -> ImportOut:
+    """Check a catalog file and show what would change; with apply=true, save it (only if it has no errors).
+
+    Products are matched by SKU. Products not in the file are left alone.
+    """
+    data = await file.read(transfer.MAX_BYTES + 1)
+    try:
+        rows = transfer.read_file(file.filename or "", data)
+    except transfer.CatalogFileError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    plan = await run_in_threadpool(transfer.plan_import, db, me.business_id, rows)
+    applied = False
+    if apply and plan.ok:
+        result = await run_in_threadpool(import_catalog, db, me.business_id, plan.valid)
+        AuditService(db, me).record(
+            AuditAction.CATALOG_IMPORTED,
+            target_type="catalog",
+            file=(file.filename or "")[:200],
+            created=result.created,
+            updated=result.updated,
+            unchanged=result.unchanged,
+        )
+        db.commit()
+        applied = True
+    return ImportOut(
+        ok=plan.ok,
+        applied=applied,
+        created=plan.count("create"),
+        updated=plan.count("update"),
+        unchanged=plan.count("unchanged"),
+        errors=plan.count("error"),
+        rows=[ImportRowOut(**vars(r)) for r in plan.rows],
+    )

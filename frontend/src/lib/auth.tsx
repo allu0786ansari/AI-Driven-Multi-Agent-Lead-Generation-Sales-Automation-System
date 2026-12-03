@@ -48,6 +48,8 @@ interface AuthState {
   /** After a password change: the old token no longer works, this is the new one. */
   replaceToken: (token: string) => Promise<void>;
   signOut: () => void;
+  /** Reload who I am (e.g. after the business name changed). */
+  refreshMe: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -88,9 +90,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setTokenState(t);
   }, []);
 
+  const refreshMe = useCallback(async () => {
+    setMe(await api<Me>("/api/auth/me"));
+  }, []);
+
   const can = useCallback((p: Permission) => me?.permissions.includes(p) ?? false, [me]);
 
-  const value = useMemo(() => ({ token, me, can, signIn, replaceToken, signOut }), [token, me, can, signIn, replaceToken, signOut]);
+  const value = useMemo(
+    () => ({ token, me, can, signIn, replaceToken, signOut, refreshMe }),
+    [token, me, can, signIn, replaceToken, signOut, refreshMe],
+  );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

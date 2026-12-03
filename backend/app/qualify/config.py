@@ -12,9 +12,8 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
-from app.db.models import BusinessSetting
+from app.services.settings_store import SettingsSection
 
-SETTINGS_KEY = "qualification"
 Slot = Literal["product", "quantity", "timeline", "city", "budget"]
 
 
@@ -64,16 +63,15 @@ class QualificationConfig(BaseModel):
         return self
 
 
+SECTION: SettingsSection[QualificationConfig] = SettingsSection(
+    "qualification", QualificationConfig, title="Questions and scoring"
+)
+
+
 def get_config(session: Session, business_id: str) -> QualificationConfig:
-    row = session.get(BusinessSetting, (business_id, SETTINGS_KEY))
-    return QualificationConfig.model_validate(row.value) if row else QualificationConfig()
+    return SECTION.load(session, business_id)
 
 
 def save_config(session: Session, business_id: str, config: QualificationConfig) -> None:
-    row = session.get(BusinessSetting, (business_id, SETTINGS_KEY))
-    value = config.model_dump(mode="json")
-    if row is None:
-        session.add(BusinessSetting(business_id=business_id, key=SETTINGS_KEY, value=value))
-    else:
-        row.value = value
-    session.flush()
+    """Without audit: for tests and scripts. Admins save through SECTION.save()."""
+    SECTION.write(session, business_id, config)

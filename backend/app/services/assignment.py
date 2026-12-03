@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.alerts.notify import notify
 from app.db.base import new_id, utcnow
 from app.db.enums import NotificationKind, Role
-from app.db.models import BusinessSetting, Lead, LeadAssignment, User
+from app.db.models import Lead, LeadAssignment, User
 from app.domain.assignment import (
     Assignee,
     AssignmentConfig,
@@ -37,28 +37,17 @@ from app.leads.service import CLOSED_STATUSES, record
 from app.repositories.leads import LeadRepository, open_lead_counts
 from app.repositories.users import UserRepository
 from app.services.audit import AuditService
+from app.services.settings_store import SettingsSection
 
-SETTINGS_KEY = "assignment"
+SECTION = SettingsSection("assignment", AssignmentConfig, title="Giving out leads")
 
 
 def assignment_config(session: Session, business_id: str) -> AssignmentConfig:
-    row = session.get(BusinessSetting, (business_id, SETTINGS_KEY))
-    return AssignmentConfig.model_validate(row.value) if row else AssignmentConfig()
+    return SECTION.load(session, business_id)
 
 
 def save_assignment_config(session: Session, principal: Principal, config: AssignmentConfig) -> None:
-    principal.require(Permission.SETTINGS_MANAGE)
-    row = session.get(BusinessSetting, (principal.business_id, SETTINGS_KEY))
-    value = config.model_dump(mode="json")
-    old = row.value if row else AssignmentConfig().model_dump(mode="json")
-    if row is None:
-        session.add(BusinessSetting(business_id=principal.business_id, key=SETTINGS_KEY, value=value))
-    else:
-        row.value = value
-    AuditService(session, principal).record(
-        AuditAction.SETTINGS_CHANGED, target_type="setting", target_id=SETTINGS_KEY, old=old, new=value
-    )
-    session.flush()
+    SECTION.save(session, principal, config)
 
 
 def _display(user: User | None) -> str | None:
@@ -177,10 +166,8 @@ def apply_assignment(
         message = f"{actor.name or actor.email} gave you this lead."
         if note.strip():
             message += f" Note: {note.strip()}"
-        notify(
-            session, lead, NotificationKind.LEAD_ASSIGNED, message, f"assigned:{row.assignment_id}",
-            dashboard_only=True,
-        )  # fmt: skip
+        # By email / Telegram too if the salesperson wants it (Week 9, D-050).
+        notify(session, lead, NotificationKind.LEAD_ASSIGNED, message, f"assigned:{row.assignment_id}")
     session.flush()
     return row
 

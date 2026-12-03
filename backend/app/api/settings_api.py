@@ -1,113 +1,77 @@
-"""Business settings: qualification rules, post/ad -> product links, follow-ups."""
+"""Business settings: GET/PUT /api/settings/<section> for every registered section (Week 9, D-049).
 
-from __future__ import annotations
+Admins only (settings.view / settings.manage). Each PUT validates the whole
+section, runs its own checks, saves, sets off what the change needs (e.g. new
+follow-up rules re-plan follow-ups) and writes an audit entry, all in one
+transaction. See app/services/settings_store.py.
 
-from typing import Annotated
+No `from __future__ import annotations` here: the routes are built in a loop and
+FastAPI must see each section's model as a real class in the signatures.
+"""
 
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import update
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.auth.deps import CurrentPrincipal, allow
-from app.catalog.links import ContentLinks, get_links, save_links
-from app.db.models import Lead
 from app.db.session import get_db
-from app.domain.assignment import AssignmentConfig
-from app.domain.audit import AuditAction
 from app.domain.roles import Permission
-from app.nurture import config as nurture_config
-from app.qualify.config import QualificationConfig, get_config, save_config
-from app.services.assignment import assignment_config, save_assignment_config
-from app.services.audit import AuditService
+from app.services.settings_registry import SETTINGS
+from app.services.settings_store import SettingsSection
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
 
-@router.get(
-    "/qualification", response_model=QualificationConfig, dependencies=[allow(Permission.SETTINGS_VIEW)]
-)
-def get_qualification(me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]) -> QualificationConfig:
-    """Qualifying questions (asked in this order), scoring weights and hot/warm thresholds."""
-    return get_config(db, me.business_id)
+class SectionInfo(BaseModel):
+    key: str
+    path: str
+    title: str
+    saved: bool  # false = still the default (for some sections: the value from .env)
 
 
-@router.put(
-    "/qualification", response_model=QualificationConfig, dependencies=[allow(Permission.SETTINGS_MANAGE)]
-)
-def put_qualification(
-    config: QualificationConfig, me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]
-) -> QualificationConfig:
-    """Replace the qualification rules. Applies to the next message each lead sends."""
-    save_config(db, me.business_id, config)
-    AuditService(db, me).record(
-        AuditAction.SETTINGS_CHANGED, target_type="setting", target_id="qualification"
+@router.get("", response_model=list[SectionInfo], dependencies=[allow(Permission.SETTINGS_VIEW)])
+def list_sections(me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]) -> list[SectionInfo]:
+    """Every settings section, and whether it was changed from its default."""
+    return [
+        SectionInfo(
+            key=s.key, path=f"/api/settings/{s.slug}", title=s.title, saved=s.is_saved(db, me.business_id)
+        )
+        for s in SETTINGS
+    ]
+
+
+def _add_routes(section: SettingsSection[Any]) -> None:
+    model = section.model
+
+    def read(me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]) -> Any:  # noqa: ANN401
+        return section.load(db, me.business_id)
+
+    def replace(value: model, me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]) -> Any:  # type: ignore[valid-type]  # noqa: ANN401
+        saved = section.save(db, me, value)
+        db.commit()
+        return saved
+
+    read.__doc__ = f"{section.title}: the current value (the default until an admin saves one)."
+    replace.__doc__ = f"{section.title}: replace the whole section. Validated, audited."
+    router.add_api_route(
+        f"/{section.slug}",
+        read,
+        methods=["GET"],
+        response_model=model,
+        name=f"get_{section.key}",
+        dependencies=[allow(Permission.SETTINGS_VIEW)],
     )
-    db.commit()
-    return config
-
-
-@router.get("/content-products", response_model=ContentLinks, dependencies=[allow(Permission.SETTINGS_VIEW)])
-def get_content_products(me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]) -> ContentLinks:
-    """Which product each post / reel / ad shows: {"links": {"<content id>": "<SKU>"}}."""
-    return get_links(db, me.business_id)
-
-
-@router.put(
-    "/content-products", response_model=ContentLinks, dependencies=[allow(Permission.SETTINGS_MANAGE)]
-)
-def put_content_products(
-    links: ContentLinks, me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]
-) -> ContentLinks:
-    """Replace all links. Content IDs: Instagram media ID, Facebook post ID, or Click-to-WhatsApp ad ID."""
-    unknown = save_links(db, me.business_id, links)
-    if unknown:
-        raise HTTPException(status_code=422, detail=f"Unknown SKU(s): {', '.join(unknown)}")
-    AuditService(db, me).record(
-        AuditAction.SETTINGS_CHANGED, target_type="setting", target_id="content_products"
+    router.add_api_route(
+        f"/{section.slug}",
+        replace,
+        methods=["PUT"],
+        response_model=model,
+        name=f"put_{section.key}",
+        dependencies=[allow(Permission.SETTINGS_MANAGE)],
     )
-    db.commit()
-    return links
 
 
-@router.get(
-    "/nurture", response_model=nurture_config.NurtureConfig, dependencies=[allow(Permission.SETTINGS_VIEW)]
-)
-def get_nurture(
-    me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]
-) -> nurture_config.NurtureConfig:
-    """Follow-ups: on/off, the sequence of templates, the offer text, limit per lead, sending hours."""
-    return nurture_config.get_config(db, me.business_id)
-
-
-@router.put(
-    "/nurture", response_model=nurture_config.NurtureConfig, dependencies=[allow(Permission.SETTINGS_MANAGE)]
-)
-def put_nurture(
-    config: nurture_config.NurtureConfig, me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]
-) -> nurture_config.NurtureConfig:
-    """Replace the follow-up rules. Every lead's next follow-up is recalculated on the next pass."""
-    nurture_config.save_config(db, me.business_id, config)
-    db.execute(
-        update(Lead).where(Lead.business_id == me.business_id).values(nurture_next_at=None, nurture_step=0)
-    )
-    AuditService(db, me).record(AuditAction.SETTINGS_CHANGED, target_type="setting", target_id="nurture")
-    db.commit()
-    return config
-
-
-# ------------------------------------------------------------------ Week 8: assignment
-
-
-@router.get("/assignment", response_model=AssignmentConfig, dependencies=[allow(Permission.SETTINGS_VIEW)])
-def get_assignment(me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]) -> AssignmentConfig:
-    """Open-lead limit per salesperson and working hours (used to time first replies)."""
-    return assignment_config(db, me.business_id)
-
-
-@router.put("/assignment", response_model=AssignmentConfig, dependencies=[allow(Permission.SETTINGS_MANAGE)])
-def put_assignment(
-    config: AssignmentConfig, me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]
-) -> AssignmentConfig:
-    save_assignment_config(db, me, config)
-    db.commit()
-    return config
+for _section in SETTINGS:
+    _add_routes(_section)

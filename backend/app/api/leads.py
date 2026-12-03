@@ -99,6 +99,7 @@ class ReplyOptionOut(BaseModel):
     templates: bool
     open_until: datetime | None
     reason: str
+    label: str = ""  # "WhatsApp", "Instagram", ... (Week 9)
 
 
 class FollowUpOut(BaseModel):

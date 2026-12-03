@@ -7,8 +7,7 @@ same window, consent and opt-out rules apply.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import and_, func, select
@@ -18,15 +17,9 @@ from app.db.base import utcnow
 from app.db.enums import Channel, Direction, LeadStatus, PricingCategory, Sender
 from app.db.models import Lead, LeadActivity, Message, User
 from app.domain.principal import Principal
-from app.messaging.send_gate import (
-    OutboundContent,
-    SendResult,
-    last_inbound_at,
-    queue_message,
-    wrote_after_opt_out,
-)
+from app.messaging.channels import CHANNELS, ReplyOption
+from app.messaging.send_gate import OutboundContent, SendResult, queue_message, wrote_after_opt_out
 
-DM_WINDOW = timedelta(hours=24)
 CLOSED_STATUSES = (LeadStatus.CONVERTED, LeadStatus.LOST)
 
 
@@ -110,62 +103,24 @@ def release(session: Session, lead: Lead, actor: str | Principal) -> None:
 # --------------------------------------------------------------- reply options
 
 
-@dataclass
-class ReplyOption:
-    channel: str
-    free_text: bool  # can type a normal message now
-    templates: bool  # can send an approved WhatsApp template
-    open_until: datetime | None
-    reason: str  # why free text is not possible (empty when it is)
-
-
 def reply_options(session: Session, lead: Lead, now: datetime | None = None) -> list[ReplyOption]:
-    """What the salesperson may send now, per channel (same rules as the Send Gate).
+    """What the salesperson may send now, on each channel we can reach the customer on.
 
-    A customer who opted out can still be answered after they write again
-    (D-030), but never sent a template.
+    The same rules as the Send Gate, from the same channel objects. A customer who
+    opted out can still be answered after they write again (D-030), but never sent
+    a template.
     """
     now = now or utcnow()
-    options: list[ReplyOption] = []
     if lead.erased_at is not None:
-        return options
+        return []
     opted_out = ""
     if lead.opted_out and not wrote_after_opt_out(lead):
         opted_out = "This customer opted out. You can reply if they write to you again."
-
-    if lead.contact_phone:
-        until = lead.service_window_expires_at
-        open_ = until is not None and until > now
-        if opted_out:
-            reason = opted_out
-        elif open_:
-            reason = ""
-        elif lead.opted_out:
-            reason = "More than 24 hours since their last WhatsApp message, and they opted out of templates."
-        else:
-            reason = "More than 24 hours since their last WhatsApp message. Send an approved template."
-        options.append(
-            ReplyOption(Channel.WHATSAPP, open_ and not opted_out, not lead.opted_out, until, reason)
-        )
-
-    for channel, scoped in (
-        (Channel.INSTAGRAM, lead.instagram_scoped_id),
-        (Channel.MESSENGER, lead.messenger_scoped_id),
-    ):
-        if not scoped:
-            continue
-        last = last_inbound_at(session, lead, channel)
-        until = last + DM_WINDOW if last else None
-        open_ = until is not None and until > now
-        name = "Instagram" if channel == Channel.INSTAGRAM else "Messenger"
-        reason = opted_out or (
-            ""
-            if open_
-            else f"They haven't messaged you on {name} in the last 24 hours. "
-            "You can reply after they write again."
-        )
-        options.append(ReplyOption(channel, open_ and not opted_out, False, until, reason))
-    return options
+    return [
+        channel.reply_option(session, lead, now, opted_out)
+        for channel in CHANNELS.values()
+        if channel.reachable(lead)
+    ]
 
 
 def default_channel(session: Session, lead: Lead) -> str | None:

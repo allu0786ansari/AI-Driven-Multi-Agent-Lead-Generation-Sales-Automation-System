@@ -2,7 +2,7 @@
 
 export type LeadStatus = "new" | "hot" | "warm" | "cold" | "contacted" | "converted" | "lost";
 export type Channel = "whatsapp" | "instagram" | "messenger";
-export type View = "needs_you" | "open" | "closed" | "all";
+export type View = "needs_you" | "open" | "closed" | "all" | "unassigned";
 
 export interface LeadSummary {
   lead_id: string;
@@ -14,7 +14,12 @@ export interface LeadSummary {
   qualification_score: number | null;
   conversation_summary: string | null;
   preferred_channel: Channel | null;
+  /** Week 8: the owner (only admins assign) and whose own link brought the customer. */
+  assigned_user_id: string | null;
   assigned_to: string | null;
+  assigned_at: string | null;
+  sourced_by_user_id: string | null;
+  sourced_by: string | null;
   whatsapp_opt_in: boolean;
   opted_out: boolean;
   is_human_takeover: boolean;
@@ -100,6 +105,97 @@ export interface LeadDetail extends LeadSummary {
   opt_in_asked_at: string | null;
   follow_up: FollowUp | null;
   hot_feedback: boolean | null;
+  assignments: Assignment[];
+  credits: CreditLine[];
+  warm_threshold: number | null;
+  hot_threshold: number | null;
+}
+
+export interface Assignment {
+  created_at: string;
+  reason: "manual" | "reassign" | "unassign" | "referral" | "owner_deactivated" | "owner_not_salesperson" | "migrated";
+  from_name: string | null;
+  to_name: string | null;
+  by_name: string | null;
+  note: string;
+}
+
+export interface CreditLine {
+  entry_id: string;
+  created_at: string;
+  user_id?: string;
+  user_name?: string | null;
+  lead_id: string | null;
+  rule: string;
+  points: number;
+  reason: string;
+  reverses_entry_id: string | null;
+  policy_version: number;
+}
+
+export interface Assignee {
+  user_id: string;
+  name: string;
+  email: string;
+  open_leads: number;
+  limit: number;
+  has_room: boolean;
+  suggested: boolean;
+}
+
+export interface ReplySpeed {
+  replied: number;
+  waiting: number;
+  median_minutes: number | null;
+  within_5_min_pct: number | null;
+  within_60_min_pct: number | null;
+}
+
+export interface PersonStats {
+  user_id: string;
+  name: string;
+  email: string;
+  is_active: boolean;
+  open_leads: number;
+  limit: number;
+  received: number;
+  received_from_admin: number;
+  received_from_own_link: number;
+  own_link_qualified: number;
+  won: number;
+  lost: number;
+  win_rate_pct: number | null;
+  reply: ReplySpeed;
+  credits: number;
+  credits_all_time: number;
+  rank: number | null;
+}
+
+export interface PersonPage {
+  days: number;
+  person: PersonStats;
+  ranked_among: number;
+  statement: CreditLine[];
+}
+
+export interface TeamPage {
+  days: number;
+  people: PersonStats[];
+  queue: { unassigned_open: number; oldest_waiting_minutes: number | null; assigned_in_period: number; median_minutes_to_assign: number | null };
+  totals: Record<string, number>;
+}
+
+export interface CreditPolicy {
+  version: number;
+  reversal_window_days: number;
+  rules: { rule: string; points: string; title: string; explanation: string }[];
+}
+
+export interface Referral {
+  code: string;
+  link: string | null;
+  message: string;
+  note: string;
 }
 
 export interface FollowUp {
@@ -114,7 +210,7 @@ export type Counts = Record<View | LeadStatus | "takeover", number>;
 export interface Notification {
   notification_id: string;
   lead_id: string | null;
-  kind: "hot_lead" | "handoff" | "customer_replied" | "message_failed";
+  kind: "hot_lead" | "handoff" | "customer_replied" | "message_failed" | "lead_assigned";
   title: string;
   body: string;
   status: string;

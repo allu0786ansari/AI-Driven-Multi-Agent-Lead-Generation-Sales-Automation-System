@@ -26,6 +26,7 @@ class LeadSource(StrEnum):
     COMMENT = "comment"
     DM = "dm"
     WEBSITE_CHAT = "website_chat"
+    REFERRAL = "referral"  # Week 8: through a salesperson's own WhatsApp link
 
 
 class Channel(StrEnum):
@@ -127,6 +128,7 @@ class NotificationKind(StrEnum):
     HANDOFF = "handoff"  # the AI handed the conversation to a person
     CUSTOMER_REPLIED = "customer_replied"  # a lead under human takeover wrote again
     MESSAGE_FAILED = "message_failed"  # a message to the customer could not be delivered (Week 6)
+    LEAD_ASSIGNED = "lead_assigned"  # an admin gave you a lead (Week 8; dashboard only)
 
 
 class NotificationStatus(StrEnum):

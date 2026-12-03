@@ -34,7 +34,11 @@ const base: LeadDetail = {
   qualification_score: 82,
   conversation_summary: null,
   preferred_channel: "whatsapp",
+  assigned_user_id: null,
   assigned_to: null,
+  assigned_at: null,
+  sourced_by_user_id: null,
+  sourced_by: null,
   whatsapp_opt_in: false,
   opted_out: false,
   is_human_takeover: false,
@@ -73,6 +77,10 @@ const base: LeadDetail = {
   opt_in_asked_at: null,
   follow_up: { due_at: null, template: null, sent: 0, reason: "No WhatsApp opt-in yet." },
   hot_feedback: null,
+  assignments: [],
+  credits: [],
+  warm_threshold: 40,
+  hot_threshold: 70,
 };
 
 describe("Composer", () => {
@@ -145,6 +153,21 @@ describe("Conversation", () => {
     expect(screen.getByText("You took over; the assistant paused")).toBeInTheDocument();
     expect(screen.getByText('Template "lead_form_welcome", sent by the assistant')).toBeInTheDocument();
     expect(screen.getByText("Filled in with: Priya, Air Fryers")).toBeInTheDocument();
+  });
+
+  it("keeps what the old Assigned-to field said (Week 8 upgrade)", () => {
+    const lead: LeadDetail = {
+      ...base,
+      messages: [],
+      activity: [
+        { activity_id: "m1", actor: "system", kind: "assign", detail: { reason: "migrated", was: "Sunita (old staff)", old: null, new: null }, created_at: "2026-12-03T09:00:00Z" },
+        { activity_id: "m2", actor: "system", kind: "assign", detail: { reason: "migrated", was: "ravi@shop.in", old: null, new: "Ravi" }, created_at: "2026-12-03T09:00:01Z" },
+      ],
+    };
+    Element.prototype.scrollIntoView = vi.fn();
+    wrap(<Conversation lead={lead} me="me@x.com" />);
+    expect(screen.getByText(/said "Sunita \(old staff\)"\. That is not an active salesperson/)).toBeInTheDocument();
+    expect(screen.getByText(/said "ravi@shop.in", so Ravi now owns this lead/)).toBeInTheDocument();
   });
 });
 

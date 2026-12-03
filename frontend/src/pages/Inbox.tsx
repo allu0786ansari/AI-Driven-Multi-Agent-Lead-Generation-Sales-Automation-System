@@ -8,10 +8,11 @@ import { Button, Empty, ErrorNote, Input, Select, Spinner } from "../components/
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { displayName, handlerText, HEAT_VAR, heatOf, previewText, shortTime } from "../lib/format";
-import type { Counts, LeadSummary, View } from "../lib/types";
+import type { Assignee, Counts, LeadSummary, View } from "../lib/types";
 
-const TABS: { view: View; label: string }[] = [
+const TABS: { view: View; label: string; adminOnly?: boolean }[] = [
   { view: "needs_you", label: "Needs you" },
+  { view: "unassigned", label: "Unassigned", adminOnly: true },
   { view: "open", label: "Open" },
   { view: "all", label: "All" },
   { view: "closed", label: "Closed" },
@@ -27,6 +28,10 @@ const EMPTY: Record<View, { title: string; body: string }> = {
   open: { title: "No open leads yet", body: "Leads appear here as soon as someone messages you, comments, or fills in a lead form." },
   all: { title: "No leads yet", body: "Leads appear here as soon as someone messages you, comments, or fills in a lead form." },
   closed: { title: "No closed leads", body: "Leads you mark as Bought or Lost move here." },
+  unassigned: {
+    title: "Every lead has an owner",
+    body: "New leads from ads, forms, comments and messages wait here until you give them to a salesperson.",
+  },
 };
 
 function preview(lead: LeadSummary): string {
@@ -37,7 +42,7 @@ function preview(lead: LeadSummary): string {
   return `${who}: ${text}`;
 }
 
-function Row({ lead, active, me }: { lead: LeadSummary; active: boolean; me?: string }) {
+function Row({ lead, active, me, showOwner }: { lead: LeadSummary; active: boolean; me?: string; showOwner: boolean }) {
   const heat = heatOf(lead.status, lead.qualification_score);
   const handler = handlerText(lead, me);
   const closed = lead.status === "converted" || lead.status === "lost";
@@ -61,6 +66,12 @@ function Row({ lead, active, me }: { lead: LeadSummary; active: boolean; me?: st
           </div>
           <p className="mt-0.5 line-clamp-2 text-sm text-ink-2">{preview(lead)}</p>
           {handler && !closed && <p className="mt-1 text-xs font-medium text-ink">{handler}</p>}
+          {showOwner && (
+            <p className="mt-1 text-xs text-ink-3">
+              {lead.assigned_to ? `Owner: ${lead.assigned_to}` : <span className="font-medium text-hot">Unassigned</span>}
+              {lead.sourced_by && " · own link"}
+            </p>
+          )}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <span className="text-xs text-ink-3 tabular">{shortTime(lead.last_message_at ?? lead.last_activity_at)}</span>
@@ -77,20 +88,29 @@ function Row({ lead, active, me }: { lead: LeadSummary; active: boolean; me?: st
 
 export function Inbox() {
   const { leadId } = useParams();
-  const { me } = useAuth();
+  const { me, can } = useAuth();
+  const admin = can("leads.view_all");
   const [params, setParams] = useSearchParams();
   const view = (params.get("view") as View) || "needs_you";
   const channel = params.get("channel") || "";
+  const owner = admin ? params.get("owner") || "" : "";
+  const assignees = useQuery({
+    queryKey: ["assignees"],
+    queryFn: () => api<Assignee[]>("/api/leads-assignees"),
+    enabled: can("leads.assign"),
+    staleTime: 30000,
+  });
   const [search, setSearch] = useState("");
   const q = useDeferredValue(search.trim());
   const [pages, setPages] = useState(1);
 
   const counts = useQuery({ queryKey: ["counts"], queryFn: () => api<Counts>("/api/leads/counts"), refetchInterval: 30000 });
   const leads = useQuery({
-    queryKey: ["leads", view, channel, q, pages],
+    queryKey: ["leads", view, channel, owner, q, pages],
     queryFn: () => {
       const sp = new URLSearchParams({ view, limit: String(PAGE * pages) });
       if (channel) sp.set("channel", channel);
+      if (owner) sp.set("owner", owner);
       if (q) sp.set("q", q);
       return api<LeadSummary[]>(`/api/leads?${sp}`);
     },
@@ -113,7 +133,7 @@ export function Inbox() {
         aria-label="Leads"
       >
         <div className="flex flex-col gap-3 px-5 pt-5 pb-3">
-          <h1 className="wide text-2xl font-extrabold">Leads</h1>
+          <h1 className="wide text-2xl font-extrabold">{admin ? "Leads" : "My leads"}</h1>
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-3" aria-hidden />
             <Input
@@ -134,9 +154,19 @@ export function Inbox() {
             <option value="instagram">Instagram</option>
             <option value="messenger">Messenger</option>
           </Select>
+          {admin && assignees.data && assignees.data.length > 0 && (
+            <Select aria-label="Owner" value={owner} onChange={(e) => setParam("owner", e.target.value)} className="h-9 text-sm">
+              <option value="">Everyone's leads</option>
+              {assignees.data.map((a) => (
+                <option key={a.user_id} value={a.user_id}>
+                  {a.name || a.email} ({a.open_leads} open)
+                </option>
+              ))}
+            </Select>
+          )}
         </div>
-        <div role="tablist" aria-label="Show" className="flex gap-1 border-b border-rule px-3">
-          {TABS.map((t) => {
+        <div role="tablist" aria-label="Show" className="flex gap-0.5 overflow-x-auto border-b border-rule px-3 [scrollbar-width:none]">
+          {TABS.filter((t) => admin || !t.adminOnly).map((t) => {
             const selected = t.view === view;
             const n = counts.data?.[t.view];
             return (
@@ -146,13 +176,13 @@ export function Inbox() {
                 aria-selected={selected}
                 type="button"
                 onClick={() => setParam("view", t.view === "needs_you" ? "" : t.view)}
-                className={`-mb-px flex items-center gap-1.5 border-b-2 px-2 pt-1 pb-2.5 text-sm font-medium ${selected ? "border-ink text-ink" : "border-transparent text-ink-3 hover:text-ink"}`}
+                className={`-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-2 pt-1 pb-2.5 text-sm font-medium whitespace-nowrap ${selected ? "border-ink text-ink" : "border-transparent text-ink-3 hover:text-ink"}`}
               >
                 {t.label}
                 {n != null && (
                   <span
                     className="tabular text-xs"
-                    style={{ color: t.view === "needs_you" && n > 0 ? "var(--hot)" : undefined }}
+                    style={{ color: (t.view === "needs_you" || t.view === "unassigned") && n > 0 ? "var(--hot)" : undefined }}
                   >
                     {n}
                   </span>
@@ -178,7 +208,7 @@ export function Inbox() {
             <>
               <ul>
                 {leads.data.map((l) => (
-                  <Row key={l.lead_id} lead={l} active={l.lead_id === leadId} me={me?.email} />
+                  <Row key={l.lead_id} lead={l} active={l.lead_id === leadId} me={me?.user_id} showOwner={admin} />
                 ))}
               </ul>
               {leads.data.length >= PAGE * pages && (

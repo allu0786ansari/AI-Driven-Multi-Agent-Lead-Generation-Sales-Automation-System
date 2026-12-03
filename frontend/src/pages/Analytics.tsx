@@ -1,13 +1,13 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { BarList, ColumnChart } from "../components/charts";
+import { Card, Facts, PeriodPicker, Tile, type Period } from "../components/report";
 import { ErrorNote, PageHeader, Spinner } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { CHANNEL_LABEL, duration, formatINR, pct, SOURCE_LABEL } from "../lib/format";
 import type { AnalyticsCosts, AnalyticsSummary, Channel } from "../lib/types";
 
-const PERIODS = [7, 30, 90] as const;
 
 const STAGE_LABEL: Record<AnalyticsSummary["funnel"][number]["stage"], string> = {
   captured: "New leads",
@@ -35,40 +35,8 @@ function dayShort(iso: string): string {
   return new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }
 
-function Tile({ label, value, sub }: { label: string; value: string; sub?: ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1 bg-sheet px-5 py-4">
-      <span className="text-sm text-ink-2">{label}</span>
-      <span className="wide text-[28px] leading-none font-extrabold text-ink">{value}</span>
-      {sub && <span className="text-xs text-ink-3">{sub}</span>}
-    </div>
-  );
-}
 
-function Card({ title, intro, children }: { title: string; intro?: string; children: ReactNode }) {
-  return (
-    <section className="flex min-w-0 flex-col gap-4 bg-sheet px-5 py-5 md:px-6">
-      <div>
-        <h2 className="text-[17px] font-semibold">{title}</h2>
-        {intro && <p className="mt-0.5 text-sm text-ink-2">{intro}</p>}
-      </div>
-      {children}
-    </section>
-  );
-}
 
-function Facts({ rows }: { rows: [string, ReactNode][] }) {
-  return (
-    <dl className="flex flex-col gap-1.5 text-sm">
-      {rows.map(([k, v]) => (
-        <div key={k} className="flex justify-between gap-4 border-b border-rule pb-1.5 last:border-0">
-          <dt className="text-ink-2">{k}</dt>
-          <dd className="tabular text-right text-ink">{v}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
 
 /** Target line: "met" in words, never colour alone. */
 function Target({ ok, children }: { ok: boolean | null; children: ReactNode }) {
@@ -83,7 +51,7 @@ function Target({ ok, children }: { ok: boolean | null; children: ReactNode }) {
 
 export function Analytics() {
   const showCosts = useAuth().can("costs.view"); // admins only
-  const [days, setDays] = useState<(typeof PERIODS)[number]>(30);
+  const [days, setDays] = useState<Period>(30);
   const summary = useQuery({
     queryKey: ["analytics", "summary", days],
     queryFn: () => api<AnalyticsSummary>(`/api/analytics/summary?days=${days}`),
@@ -103,20 +71,7 @@ export function Analytics() {
   return (
     <div className="h-full overflow-y-auto bg-steel">
       <PageHeader title="Analytics">
-        <div role="radiogroup" aria-label="Period" className="flex rounded-md border border-rule bg-sheet p-0.5">
-          {PERIODS.map((d) => (
-            <button
-              key={d}
-              type="button"
-              role="radio"
-              aria-checked={d === days}
-              onClick={() => setDays(d)}
-              className={`rounded px-3 py-1.5 text-sm font-medium ${d === days ? "bg-ink text-sheet" : "text-ink-2 hover:text-ink"}`}
-            >
-              {d} days
-            </button>
-          ))}
-        </div>
+        <PeriodPicker days={days} onChange={setDays} />
       </PageHeader>
 
       {summary.isPending || (showCosts && costs.isPending) ? (

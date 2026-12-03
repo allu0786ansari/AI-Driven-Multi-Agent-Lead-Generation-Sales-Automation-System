@@ -114,23 +114,28 @@ ADMIN_ONLY = [
     ("get", "/api/team", None),
     ("post", "/api/team", {"email": "x@example.com"}),
     ("get", "/api/audit", None),
+    ("get", "/api/analytics/summary", None),  # Week 8: the business's numbers are for admins
     ("get", "/api/analytics/costs", None),
     ("get", "/api/events", None),
     ("get", "/api/meta-events", None),
+    ("get", "/api/settings/qualification", None),
+    ("get", "/api/nurture/upcoming", None),
     ("post", "/api/nurture/run", None),
     ("put", "/api/settings/nurture", {}),
     ("post", "/api/products", {"sku": "N1", "name": "n", "category": "c", "price": 1}),
     ("delete", "/api/leads/any/personal-data", None),
+    ("post", "/api/leads/any/assign", {"user_id": None}),
+    ("get", "/api/leads-assignees", None),
+    ("get", "/api/performance/team", None),
+    ("get", "/api/performance/users/someone", None),
 ]
 FOR_EVERYONE = [
     "/api/leads",
     "/api/leads/counts",
     "/api/products",
-    "/api/settings/qualification",
-    "/api/analytics/summary",
     "/api/notifications",
     "/api/templates",
-    "/api/nurture/upcoming",
+    "/api/credits/policy",
 ]
 
 
@@ -145,7 +150,8 @@ def test_salesperson_is_refused_admin_work(client: TestClient, catalog, sales_he
 
 
 def test_admin_can_use_admin_pages(client: TestClient, catalog, auth_headers) -> None:  # noqa: ANN001
-    for path in ("/api/team", "/api/audit", "/api/analytics/costs", "/api/events", *FOR_EVERYONE):
+    for path in ("/api/team", "/api/audit", "/api/analytics/costs", "/api/events", "/api/performance/team",
+                 "/api/settings/qualification", *FOR_EVERYONE):  # fmt: skip
         assert client.get(path, headers=auth_headers).status_code == 200, path
 
 
@@ -337,7 +343,10 @@ def test_lead_work_is_recorded_against_the_person(
     client: TestClient, catalog, salesperson, sales_headers
 ) -> None:  # noqa: ANN001
     with session_scope() as s:
-        lead = Lead(business_id=salesperson.business_id, contact_phone="+919800000001", name="Asha")
+        lead = Lead(
+            business_id=salesperson.business_id, contact_phone="+919800000001", name="Asha",
+            assigned_user_id=salesperson.user_id,
+        )  # fmt: skip
         s.add(lead)
         s.flush()
         lead_id = lead.lead_id

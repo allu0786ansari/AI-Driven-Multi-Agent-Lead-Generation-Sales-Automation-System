@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 from app.db.base import utcnow
 from app.db.enums import DeliveryStatus
 from app.db.models import InboundEvent, Lead, Message, Notification
+from app.domain.principal import Principal
 from app.leads.service import record
 from app.meta_feedback import cancel_for_lead
 
@@ -54,7 +55,7 @@ def _identifiers(lead: Lead) -> list[str]:
     return [v for v in out if len(v) >= 6]  # never match on short, ambiguous values
 
 
-def erase_personal_data(session: Session, lead: Lead, actor: str) -> EraseResult:
+def erase_personal_data(session: Session, lead: Lead, actor: str | Principal) -> EraseResult:
     identifiers = _identifiers(lead)
     message_ids = []
 
@@ -96,7 +97,7 @@ def erase_personal_data(session: Session, lead: Lead, actor: str) -> EraseResult
     for column in (
         "name", "contact_phone", "contact_email", "instagram_scoped_id", "messenger_scoped_id",
         "facebook_user_id", "meta_lead_id", "ctwa_clid", "conversation_summary", "source_detail",
-        "assigned_to", "score_rationale",
+        "score_rationale",
     ):  # fmt: skip
         setattr(lead, column, None)
     lead.opted_out = True

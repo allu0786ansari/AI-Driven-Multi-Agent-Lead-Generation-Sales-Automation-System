@@ -4,7 +4,10 @@ Prototype that captures leads from Instagram/Facebook ads, comments and
 WhatsApp, answers product questions from a real catalog, qualifies and scores
 leads, alerts the salesperson about hot leads, and nurtures inactive ones.
 Phase 2 (from Week 7) makes it a tool for a sales team: one business, several
-people, Admin and Salesperson roles.
+people, Admin and Salesperson roles. From Week 8 every lead has one owner: admins
+give out new leads (with a capacity limit), salespeople bring their own customers
+through a personal WhatsApp link, and each salesperson earns credits by fixed
+rules and has their own performance page.
 
 ## Documents
 
@@ -19,6 +22,7 @@ people, Admin and Salesperson roles.
 | [docs/demo_script.md](docs/demo_script.md) | Stakeholder demo: a simulated rehearsal and the live version |
 | [docs/limitations_and_next_phase.md](docs/limitations_and_next_phase.md) | Known limitations, measured figures, costs and the next-phase plan |
 | [docs/architecture.md](docs/architecture.md) | How the backend is organised (Phase 2): domain, repositories, services, permissions |
+| [docs/credit_policy.md](docs/credit_policy.md) | Lead ownership and the salesperson credit rules, with the research behind them (Week 8) |
 
 ## Repository layout
 

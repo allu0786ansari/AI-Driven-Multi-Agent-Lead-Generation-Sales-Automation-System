@@ -20,6 +20,7 @@ from app.api.errors import register_error_handlers
 from app.api.leads import router as leads_router
 from app.api.notifications import router as notifications_router
 from app.api.nurture import router as nurture_router
+from app.api.performance import router as performance_router
 from app.api.products import router as products_router
 from app.api.settings_api import router as settings_router
 from app.api.system import router as system_router
@@ -99,6 +100,7 @@ def create_app() -> FastAPI:
     app.include_router(nurture_router)
     app.include_router(analytics_router)
     app.include_router(team_router)
+    app.include_router(performance_router)
     app.include_router(audit_router)
     app.include_router(webhooks_router)
     app.include_router(ws_router)

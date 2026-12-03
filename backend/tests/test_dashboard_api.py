@@ -103,14 +103,15 @@ def test_status_assign_and_activity(client: TestClient, inbox: dict, auth_header
     r = client.patch(
         f"/api/leads/{lid}", json={"status": "converted", "assigned_to": "Ravi"}, headers=auth_headers
     )
-    assert r.status_code == 200 and r.json()["status"] == "converted" and r.json()["assigned_to"] == "Ravi"
+    # Week 8: ownership is no longer free text on PATCH (only admins assign, via /assign).
+    assert r.status_code == 200 and r.json()["status"] == "converted" and r.json()["assigned_to"] is None
     assert (
         client.patch(f"/api/leads/{lid}", json={"status": "nonsense"}, headers=auth_headers).status_code
         == 422
     )
     d = client.get(f"/api/leads/{lid}", headers=auth_headers).json()
     kinds = [(a["kind"], a["detail"].get("new")) for a in d["activity"]]
-    assert kinds == [("status", "converted"), ("assign", "Ravi")]
+    assert kinds == [("status", "converted")]
     assert d["activity"][0]["actor"] == "owner@example.com" and d["activity"][0]["detail"]["old"] == "hot"
     counts = client.get("/api/leads/counts", headers=auth_headers).json()
     assert counts["closed"] == 1 and counts["needs_you"] == 1  # converted leads no longer need you
@@ -163,7 +164,7 @@ def test_manual_whatsapp_message_takes_over_and_is_sent(
     run_once()
     assert get_whatsapp_sender().sent[-1]["body"] == body["text"]
     d = client.get(f"/api/leads/{lid}", headers=auth_headers).json()
-    assert d["is_human_takeover"] and d["assigned_to"] == "owner@example.com"
+    assert d["is_human_takeover"] and d["assigned_to"] is None  # replying never assigns (Week 8)
     assert [a["kind"] for a in d["activity"]] == ["takeover", "message"]
 
 

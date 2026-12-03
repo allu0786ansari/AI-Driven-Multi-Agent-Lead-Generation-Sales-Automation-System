@@ -17,4 +17,6 @@ class AuditAction(StrEnum):
     SETTINGS_CHANGED = "settings.changed"
     PRODUCT_CHANGED = "catalog.product_changed"
     LEAD_ERASED = "lead.erased"
+    LEAD_ASSIGNED = "lead.assigned"  # Week 8: given to / moved between / taken from a salesperson
+    REFERRAL_CODE_ROTATED = "team.referral_code_rotated"
     NURTURE_RUN = "nurture.run"

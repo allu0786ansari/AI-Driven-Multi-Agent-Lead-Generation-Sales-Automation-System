@@ -78,6 +78,7 @@ class TeamService:
                 must_change_password=True,
             )
         )
+        ensure_referral_code(self._session, user)
         self._audit.record(
             AuditAction.USER_CREATED, target_type="user", target_id=user.user_id, email=email, role=user.role
         )
@@ -90,9 +91,24 @@ class TeamService:
         name: str | None = None,
         role: Role | str | None = None,
         is_active: bool | None = None,
+        max_open_leads: int | None = None,
+        clear_max_open_leads: bool = False,
     ) -> User:
+        """Change a person. `max_open_leads` sets their own limit; `clear_max_open_leads` returns
+        them to the business default (Week 8)."""
+        from app.domain.assignment import AssignReason
+        from app.services.assignment import release_open_leads
+
         user = self._users.get_or_raise(user_id)
         changes: dict[str, object] = {}
+        if clear_max_open_leads and user.max_open_leads is not None:
+            changes["max_open_leads"] = [user.max_open_leads, None]
+            user.max_open_leads = None
+        elif max_open_leads is not None and max_open_leads != user.max_open_leads:
+            if not 1 <= max_open_leads <= 500:
+                raise RuleViolation("The open-lead limit must be between 1 and 500")
+            changes["max_open_leads"] = [user.max_open_leads, max_open_leads]
+            user.max_open_leads = max_open_leads
         if name is not None and name.strip() != user.name:
             changes["name"] = [user.name, name.strip()[:255]]
             user.name = name.strip()[:255]
@@ -101,17 +117,25 @@ class TeamService:
             self._keep_an_admin(user, losing="role")
             changes["role"] = [user.role, str(Role(role))]
             user.role = Role(role)
+            if user.role == Role.SALESPERSON:
+                ensure_referral_code(self._session, user)
+            else:  # admins don't own leads (Week 8): theirs go back to the queue
+                changes["leads_returned_to_queue"] = release_open_leads(
+                    self._session, user, self._principal, AssignReason.OWNER_NOT_SALESPERSON
+                )
         if is_active is not None and is_active != user.is_active:
             if not is_active:
                 self._not_yourself(user, "deactivate yourself")
                 self._keep_an_admin(user, losing="active")
             user.is_active = is_active
             user.token_version += 1  # signed out everywhere, now (and a reactivated account starts fresh)
+            returned = 0 if is_active else release_open_leads(self._session, user, self._principal)
             self._audit.record(
                 AuditAction.USER_REACTIVATED if is_active else AuditAction.USER_DEACTIVATED,
                 target_type="user",
                 target_id=user.user_id,
                 email=user.email,
+                leads_returned_to_queue=returned or None,
             )
         if changes:
             self._audit.record(
@@ -122,6 +146,20 @@ class TeamService:
                 **changes,
             )
         self._session.flush()
+        return user
+
+    def rotate_referral_code(self, user_id: str) -> User:
+        """A new code for a salesperson's link (e.g. the old one was misused). The old one stops working."""
+        user = self._users.get_or_raise(user_id)
+        if user.role != Role.SALESPERSON:
+            raise RuleViolation("Only salespeople have a referral link")
+        old = user.referral_code
+        user.referral_code = None
+        ensure_referral_code(self._session, user)
+        self._audit.record(
+            AuditAction.REFERRAL_CODE_ROTATED, target_type="user", target_id=user.user_id,
+            email=user.email, old=old, new=user.referral_code,
+        )  # fmt: skip
         return user
 
     def reset_password(self, user_id: str) -> NewCredentials:
@@ -147,6 +185,22 @@ class TeamService:
         if user.role == Role.ADMIN and user.is_active and self._users.active_admin_count() <= 1:
             what = "change the role of" if losing == "role" else "deactivate"
             raise RuleViolation(f"You can't {what} the last active admin. Make someone else an admin first.")
+
+
+def ensure_referral_code(session: Session, user: User) -> None:
+    """Give a salesperson a referral code if they have none (unique in the installation)."""
+    if user.referral_code or user.role != Role.SALESPERSON:
+        return
+    from sqlalchemy import select
+
+    from app.domain.referral import new_code
+
+    while True:
+        code = new_code()
+        if session.scalar(select(User.user_id).where(User.referral_code == code)) is None:
+            user.referral_code = code
+            session.flush()
+            return
 
 
 class BusinessService:

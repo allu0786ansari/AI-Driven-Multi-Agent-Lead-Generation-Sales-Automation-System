@@ -123,8 +123,8 @@ export function LeadPane() {
 
         {l.is_human_takeover && !closed && (
           <p className="border-b border-rule bg-sheet-2 px-4 py-2 text-sm text-ink md:px-8">
-            {l.assigned_to
-              ? `${l.assigned_to === me?.email ? "You're" : `${l.assigned_to} is`} handling this conversation. The assistant won't reply until it's handed back.`
+            {l.assigned_user_id
+              ? `${l.assigned_user_id === me?.user_id ? "You're" : `${l.assigned_to} is`} handling this conversation. The assistant won't reply until it's handed back.`
               : "The assistant handed this conversation to a person. Reply to the customer, or hand it back to the assistant."}
           </p>
         )}

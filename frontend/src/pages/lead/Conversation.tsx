@@ -110,7 +110,14 @@ function activityText(a: Activity, me: string | undefined): string {
     case "status":
       return `${who} marked this lead as ${STATUS_LABEL[(a.detail.new as LeadStatus) ?? "new"] ?? a.detail.new}`;
     case "assign":
-      return a.detail.new ? `${who} assigned it to ${a.detail.new}` : `${who} removed the assignment`;
+      if (a.detail.reason === "referral") return `${a.detail.new} got this lead through their own link`;
+      if (a.detail.reason === "migrated")
+        return a.detail.new
+          ? `The old "Assigned to" field said "${a.detail.was}", so ${a.detail.new} now owns this lead`
+          : `The old "Assigned to" field said "${a.detail.was}". That is not an active salesperson, so the lead has no owner`;
+      if (a.detail.reason === "owner_deactivated" || a.detail.reason === "owner_not_salesperson")
+        return `Back in the Unassigned queue (${a.detail.old} is no longer a salesperson)`;
+      return a.detail.new ? `${who} gave it to ${a.detail.new}` : `${who} put it back in the Unassigned queue`;
     case "takeover":
       return a.detail.reason === "replied manually"
         ? `${who} replied, so the assistant paused`

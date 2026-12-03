@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { HeatBar, Score, StatusWord } from "../../components/heat";
 import { useToast } from "../../components/toasts";
-import { Button, Input } from "../../components/ui";
+import { Button, Input, Select } from "../../components/ui";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import {
@@ -14,11 +14,12 @@ import {
   shortDate,
   shortTime,
   slotFacts,
+  ASSIGN_REASON,
   SOURCE_LABEL,
   TEMPLATE_LABEL,
   windowLeft,
 } from "../../lib/format";
-import type { LeadDetail, QualificationConfig } from "../../lib/types";
+import type { Assignee, LeadDetail } from "../../lib/types";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -40,7 +41,6 @@ function Row({ label, value }: { label: string; value: ReactNode }) {
 }
 
 export function Facts({ lead }: { lead: LeadDetail }) {
-  const config = useQuery({ queryKey: ["settings", "qualification"], queryFn: () => api<QualificationConfig>("/api/settings/qualification"), staleTime: 60000 });
   const facts = slotFacts(lead.qualify_slots ?? {});
   const reasons = rationaleLines(lead.score_rationale);
   const source = lead.source ? SOURCE_LABEL[lead.source] ?? lead.source : null;
@@ -55,8 +55,8 @@ export function Facts({ lead }: { lead: LeadDetail }) {
         <HeatBar
           status={lead.status}
           score={lead.qualification_score}
-          warmAt={config.data?.warm_threshold}
-          hotAt={config.data?.hot_threshold}
+          warmAt={lead.warm_threshold ?? undefined}
+          hotAt={lead.hot_threshold ?? undefined}
         />
         {reasons.length > 0 ? (
           <ul className="flex flex-col gap-1 text-sm">
@@ -137,7 +137,7 @@ export function Facts({ lead }: { lead: LeadDetail }) {
         </Section>
       )}
 
-      {!lead.erased_at && <Assign lead={lead} />}
+      <Owner lead={lead} />
       <Erase lead={lead} />
     </div>
   );
@@ -229,33 +229,110 @@ function Erase({ lead }: { lead: LeadDetail }) {
   );
 }
 
-function Assign({ lead }: { lead: LeadDetail }) {
+/** Who owns the lead and how it got there. Admins can give it to a salesperson (Week 8). */
+function Owner({ lead }: { lead: LeadDetail }) {
+  const { can } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
-  const [value, setValue] = useState(lead.assigned_to ?? "");
-  const save = useMutation({
-    mutationFn: () => api(`/api/leads/${lead.lead_id}`, { method: "PATCH", json: { assigned_to: value } }),
-    onSuccess: () => {
+  const canAssign = can("leads.assign") && !lead.erased_at;
+  const closed = lead.status === "converted" || lead.status === "lost";
+  const people = useQuery({
+    queryKey: ["assignees"],
+    queryFn: () => api<Assignee[]>("/api/leads-assignees"),
+    enabled: canAssign,
+    refetchOnMount: "always", // open-lead counts change all the time
+  });
+  const [target, setTarget] = useState("");
+  const [note, setNote] = useState("");
+  const assign = useMutation({
+    mutationFn: (userId: string | null) =>
+      api(`/api/leads/${lead.lead_id}/assign`, { method: "POST", json: { user_id: userId, note } }),
+    onSuccess: (_d, userId) => {
       qc.invalidateQueries({ queryKey: ["lead", lead.lead_id] });
-      toast.show(value.trim() ? `Assigned to ${value.trim()}` : "Assignment removed");
+      qc.invalidateQueries({ queryKey: ["leads"] });
+      qc.invalidateQueries({ queryKey: ["counts"] });
+      qc.invalidateQueries({ queryKey: ["assignees"] });
+      const who = people.data?.find((p) => p.user_id === userId);
+      toast.show(userId ? `Given to ${who?.name || who?.email}` : "Back in the Unassigned queue");
+      setTarget("");
+      setNote("");
     },
     onError: (e: Error) => toast.show(e.message, { tone: "error" }),
   });
-  const changed = value.trim() !== (lead.assigned_to ?? "");
+  const suggested = people.data?.find((p) => p.suggested);
   return (
-    <Section title="Assigned to">
-      <form
-        className="flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (changed) save.mutate();
-        }}
-      >
-        <Input aria-label="Assigned to" placeholder="Name of the salesperson" value={value} onChange={(e) => setValue(e.target.value)} className="h-9" />
-        <Button type="submit" disabled={!changed} busy={save.isPending}>
-          Save
-        </Button>
-      </form>
+    <Section title="Owner">
+      <dl className="flex flex-col gap-1.5">
+        <Row label="Owner" value={lead.assigned_to ?? <span className="font-medium text-hot">Unassigned</span>} />
+        <Row label="Brought in by" value={lead.sourced_by ? `${lead.sourced_by} (own link)` : null} />
+      </dl>
+      {canAssign && (
+        <form
+          className="mt-1 flex flex-col gap-2"
+          aria-label="Assign this lead"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (target) assign.mutate(target);
+          }}
+        >
+          <Select aria-label="Give to" value={target} onChange={(e) => setTarget(e.target.value)} className="h-9 text-sm">
+            <option value="">{lead.assigned_user_id ? "Move to…" : "Give to…"}</option>
+            {people.data?.map((p) => (
+              <option key={p.user_id} value={p.user_id} disabled={(!p.has_room && !closed) || p.user_id === lead.assigned_user_id}>
+                {p.name || p.email} · {p.open_leads}/{p.limit} open
+                {p.suggested ? " · suggested" : !p.has_room ? " · full" : ""}
+              </option>
+            ))}
+          </Select>
+          {people.data?.length === 0 && <p className="text-xs text-ink-3">No active salespeople. Add one on the Team page.</p>}
+          {target && (
+            <Input aria-label="Note for the salesperson" placeholder="Note (optional), e.g. speaks Tamil" value={note} onChange={(e) => setNote(e.target.value)} className="h-9" maxLength={500} />
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" tone="primary" disabled={!target} busy={assign.isPending && !!target}>
+              {lead.assigned_user_id ? "Move" : "Assign"}
+            </Button>
+            {!target && suggested && !lead.assigned_user_id && (
+              <Button onClick={() => setTarget(suggested.user_id)}>Suggest: {suggested.name || suggested.email}</Button>
+            )}
+            {lead.assigned_user_id && !target && (
+              <Button tone="quiet" busy={assign.isPending} onClick={() => assign.mutate(null)}>
+                Back to queue
+              </Button>
+            )}
+          </div>
+        </form>
+      )}
+      {lead.assignments.length > 0 && (
+        <ol className="mt-2 flex flex-col gap-1 text-xs text-ink-3" aria-label="Owner history">
+          {lead.assignments.map((a, i) => (
+            <li key={i}>
+              <span className="tabular">{shortTime(a.created_at)}</span> · {ASSIGN_REASON[a.reason] ?? a.reason}
+              {a.to_name ? ` → ${a.to_name}` : ""}
+              {a.by_name ? ` (by ${a.by_name})` : ""}
+              {a.note ? `: “${a.note}”` : ""}
+            </li>
+          ))}
+        </ol>
+      )}
+      {lead.credits.length > 0 && (
+        <div className="mt-2">
+          <p className="text-xs font-medium text-ink-2">Credits from this lead</p>
+          <ul className="mt-1 flex flex-col gap-0.5 text-xs">
+            {lead.credits.map((c) => (
+              <li key={c.entry_id} className="flex justify-between gap-2">
+                <span className="text-ink-2">
+                  {c.user_name ? `${c.user_name}: ` : ""}
+                  {c.reason}
+                </span>
+                <span className={`tabular font-medium ${c.points < 0 ? "text-danger" : "text-ink"}`}>
+                  {c.points > 0 ? `+${c.points}` : c.points}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </Section>
   );
 }

@@ -265,7 +265,7 @@ The OWASP Forgot Password cheat sheet, point by point:
 
 | Suite | Count | Where |
 |---|---|---|
-| Backend (pytest) | 632 | Linux: Python 3.11, 3.13, 3.14. Windows: 3.13, 3.14, 3.15 |
+| Backend (pytest) | 631 | Linux: Python 3.11, 3.13, 3.14. Windows: 3.13, 3.14, 3.15 |
 | Dashboard (Vitest) | 90 | Every push |
 | Browser (Playwright) | 24, including the screen-size and accessibility audits | Through the production container, and on Windows |
 

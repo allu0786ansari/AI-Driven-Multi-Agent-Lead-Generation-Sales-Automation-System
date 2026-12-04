@@ -118,7 +118,7 @@ export function Analytics() {
                       <td className="py-2">{r.label}</td>
                       <td className="tabular py-2 text-right">{r.before}</td>
                       <td className="tabular py-2 text-right font-semibold">{r.now ?? "-"}</td>
-                      <td className="py-2 pl-3 text-xs font-medium" style={{ color: r.better ? "var(--ok)" : r.better === false ? "var(--danger)" : "var(--ink-3)" }}>
+                      <td className="py-2 pl-3 text-xs font-medium" style={{ color: r.better ? "var(--ok-text)" : r.better === false ? "var(--danger)" : "var(--ink-3)" }}>
                         {r.better ? "Better" : r.better === false ? "Worse" : "Same"}
                       </td>
                     </tr>

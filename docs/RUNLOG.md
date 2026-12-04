@@ -1909,8 +1909,8 @@ one to its evidence. Decisions D-070 to D-075.
 
 ### Test results (sandbox)
 
-- **Backend:** `pytest` **632 passed** on Python 3.13 and 3.11 (577 before Week 13; 54 in
-  `test_week13.py`, older tests updated for the new rules). `ruff` clean.
+- **Backend:** `pytest` **631 passed** on Python 3.13 and 3.11 (577 before Week 13 + 54 in
+  `test_week13.py`; older tests updated for the new rules). `ruff` clean.
 - **Database upgrade on a copy of a Week 12 database:** 0012 -> 0013 -> 0012 -> 0013 works and the
   integrity check passes. The old password still signs in, and its hash is upgraded to `v2:`.
 - **Mutation checks: 12, all caught:**
@@ -1932,6 +1932,10 @@ one to its evidence. Decisions D-070 to D-075.
 - **Browser tests:** **24 passed** (20 dashboard, including invitation, forgot password and change
   of email through the test mailbox, and 4 quality: 8 sizes signed in and out, axe at phone and
   desktop size, 0 violations).
+- **CI (Linux 3.11/3.13/3.14, Windows 3.13/3.14/3.15, Docker, deploy):** green after one fix.
+  The first Windows run found low-contrast status text on the System page ("Needs attention" in
+  the warm colour), a state the sandbox server never reached. Status words, the go-live verdict,
+  the Before-and-now column and the inbox tab counts now use the text colours.
 - **Found by the new checks, and fixed:**
   - the catch-all for unexpected errors found an admin changing someone's email failing with a 500
     (two audit fields with the same name);
@@ -1947,7 +1951,7 @@ cd C:\lead-desk\backend
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements-dev.lock
 python -m alembic upgrade head          # ... 0012 -> 0013, outbound_emails, user_tokens ...
-python -m pytest                        # 632 passed
+python -m pytest                        # 631 passed
 cd ..\frontend
 npm ci                                  # 0 vulnerabilities
 npm test                                # 90 passed

@@ -644,7 +644,7 @@ function System() {
         <div className="flex max-w-3xl flex-col gap-6">
           <p className="text-sm text-ink-2">
             Version {s.version} · started {dateTime(s.started_at)} ·{" "}
-            <span className="font-semibold" style={{ color: s.status === "ok" ? "var(--ok)" : s.status === "down" ? "var(--danger)" : "var(--warm)" }}>
+            <span className="font-semibold" style={{ color: s.status === "ok" ? "var(--ok-text)" : s.status === "down" ? "var(--danger)" : "var(--warm-text)" }}>
               {s.status === "ok" ? "All working" : s.status === "down" ? "Not working" : "Needs attention"}
             </span>
           </p>
@@ -1005,7 +1005,7 @@ function GoLive() {
           {run.isError && <ErrorNote error={run.error} />}
           {r && (
             <>
-              <p className="text-sm font-semibold" data-testid="golive-verdict" style={{ color: r.ready ? "var(--ok)" : "var(--danger)" }}>
+              <p className="text-sm font-semibold" data-testid="golive-verdict" style={{ color: r.ready ? "var(--ok-text)" : "var(--danger)" }}>
                 {r.ready ? "Ready for real customers." : `Not ready yet: ${r.counts.bad} to fix.`}{" "}
                 <span className="font-normal text-ink-3">
                   {r.counts.ok} OK, {r.counts.warn} to look at, {r.counts.skip} not used.

@@ -63,6 +63,7 @@ class OpsJobs:
             Job("retention", lambda: 6 * 3600, self.retention),  # checks 4x a day, works once a day
             Job("audit_check", lambda: 6 * 3600, self.audit_check),
             Job("fingerprint", lambda: 6 * 3600, self.weekly_fingerprint),
+            Job("accounts_prune", lambda: 3600, self.accounts_prune),  # Week 13
         ]
 
     def run_due(self) -> list[str]:
@@ -80,6 +81,15 @@ class OpsJobs:
         return ran
 
     # ------------------------------------------------------------------ jobs
+
+    def accounts_prune(self) -> None:
+        """Old test-mailbox emails, sent emails after 30 days, spent codes and rate-limit rows."""
+        from app.mail import outbox
+        from app.services import accounts
+
+        with session_scope() as s:
+            outbox.prune(s)
+            accounts.prune(s)
 
     def offsite_backup(self) -> None:
         if not offsite.configured():

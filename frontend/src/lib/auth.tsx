@@ -37,6 +37,10 @@ export interface Me {
   business_name: string;
   product_category: string;
   last_login_at: string | null;
+  // Week 13
+  email_verified: boolean;
+  password_changed_at: string | null;
+  pending_email: string | null;
 }
 
 interface AuthState {
@@ -70,7 +74,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryClient.clear();
   }, [queryClient]);
 
-  useEffect(() => setUnauthorizedHandler(forget), [forget]);
+  // Week 13: the server refused the token (expired after 12 hours, signed out elsewhere, password
+  // changed): say so on the sign-in page and come back to this page afterwards.
+  useEffect(
+    () =>
+      setUnauthorizedHandler(() => {
+        rememberSessionEnded(window.location.pathname + window.location.search);
+        forget();
+      }),
+    [forget],
+  );
 
   // Plain fetch, not api(): a refusal must not call the 401 handler again.
   const tell = useCallback((path: string) => {
@@ -132,4 +145,32 @@ export function useAuth(): AuthState {
 /** Shows its children only to people with the permission. */
 export function Can({ permission, children, otherwise = null }: { permission: Permission; children: ReactNode; otherwise?: ReactNode }) {
   return <>{useAuth().can(permission) ? children : otherwise}</>;
+}
+
+const ENDED = "lead-desk:session-ended";
+
+function rememberSessionEnded(path: string): void {
+  try {
+    sessionStorage.setItem(ENDED, path);
+  } catch {
+    /* private mode: the message is a nicety */
+  }
+}
+
+/** Once: the page the person was on when their session ended (null if it didn't end that way). */
+export function takeEndedSession(): string | null {
+  try {
+    const path = sessionStorage.getItem(ENDED);
+    sessionStorage.removeItem(ENDED);
+    return path;
+  } catch {
+    return null;
+  }
+}
+
+/** Only paths inside the dashboard ("/leads/x"), never "//evil.com" or a full URL. */
+export function safeReturnPath(path: string | null | undefined): string | null {
+  if (!path || !path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\")) return null;
+  if (["/login", "/forgot-password", "/reset-password", "/invite"].some((p) => path.startsWith(p))) return null;
+  return path;
 }

@@ -154,7 +154,7 @@ def test_findings_for_a_ready_installation(env, tmp_path: Path) -> None:  # noqa
         META_VERIFY_TOKEN="v" * 24, WHATSAPP_ACCESS_TOKEN="t", WHATSAPP_PHONE_NUMBER_ID="1",
         LLM_PROVIDER="ollama", DASHBOARD_URL="https://desk.shop.in", OFFSITE_BACKUP="folder",
         OFFSITE_BACKUP_DIR=str(tmp_path), BACKUP_ENCRYPTION_KEY=KEY, ALERTS_MODE="live",
-        HEALTHCHECK_PING_URL="https://hc-ping.com/abc",
+        HEALTHCHECK_PING_URL="https://hc-ping.com/abc", SMTP_HOST="smtp.shop.in", EMAIL_FROM="desk@shop.in",
     )  # fmt: skip
     assert config_check.findings(get_settings()) == []
 
@@ -564,8 +564,8 @@ def test_signed_out_tokens_are_forgotten_once_expired(user) -> None:  # noqa: AN
 
 @pytest.mark.parametrize(
     ("password", "ok"),
-    [("password123", False), ("Iloveyou1", False), ("QWERTYUIOP", False), ("owner@example.com", False),
-     ("owner", True), ("tiffin-mango-ladder", True)],
+    [("123123123123123", False), ("1122334455667788", False), ("qwertyuiopasdfghjkl", False),
+     ("owner@example.com", False), ("owner", True), ("tiffin-mango-ladder", True)],
 )  # fmt: skip
 def test_common_passwords_and_your_email_are_refused(
     client: TestClient, user, password: str, ok: bool
@@ -578,9 +578,9 @@ def test_common_passwords_and_your_email_are_refused(
         headers=headers,
         json={"current_password": TEST_PASSWORD, "new_password": password},
     )
-    if ok and len(password) >= 8:
+    if ok and len(password) >= 15:  # Week 13: 15 characters (NIST SP 800-63B-4)
         assert resp.status_code == 200, resp.text
-    elif len(password) < 8:
+    elif len(password) < 15:
         assert resp.status_code == 422
     else:
         assert resp.status_code == 422 and ("most common" in resp.text or "email" in resp.text), resp.text

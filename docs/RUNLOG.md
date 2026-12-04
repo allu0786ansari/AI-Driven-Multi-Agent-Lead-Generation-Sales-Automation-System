@@ -1874,3 +1874,101 @@ So the files don't conflict. The causes are around them, listed in D-069, and th
 - **Backend tests:** 577, on Linux with Python 3.11, 3.13 and 3.14.
 - **Python 3.15:** 3.15.0 final passes on Windows in CI. The sandbox only has a 3.15 beta, where
   `cryptography` does not load; that is a limitation of the beta.
+
+---
+
+## Week 13 - Baseline release requirements: accounts by email, passwords, limits, privacy (2026-12-07) - branch `week-13`
+
+**The request:** check the dashboard at every screen size; add email validation, password rules,
+forgot and reset password, and invitations by email ("industrial product" basics). Then: check the
+18 baseline release requirements, list what is missing, and implement it.
+
+**The result:** all 18 are in place. [docs/release_checklist.md](release_checklist.md) maps each
+one to its evidence. Decisions D-070 to D-075.
+
+### What was built
+
+| Area | Where | Notes |
+|---|---|---|
+| Email validation | `app/domain/email.py`, `src/lib/email.ts` | One rule everywhere (RFC 5321 lengths, international domains, no IPs), with "did you mean gmail.com?" |
+| Account emails | `app/mail/`, table `outbound_emails` | Queued with the request, sent by the worker over SMTP, retried; codes removed after sending |
+| Test mailbox | `/mailbox` (outside production only) | Shows the emails that would have been sent, so everything can be tried without an email account |
+| Invitations | Team -> Add person (default) | A link to choose your own password: 256-bit, in the URL fragment, once, 72 hours; Send again / Cancel |
+| Forgot password | Sign-in -> **Forgot password?** | A 6-digit code by email: 15 minutes, 5 tries, same answer for any email, rate-limited; every session ends afterwards |
+| Admin reset | Team -> **Email a reset code** | Or a temporary password, as before |
+| Your details | You page | Change your name; change your email (password plus codes at both addresses); confirm your email |
+| Notices | Emails | "Your password was changed", "Your email was changed" (to the old address) |
+| Passwords | `app/auth/security.py`, `src/components/password.tsx` | NIST SP 800-63B-4: 15-128 characters, blocklist, runs, your own name; SHA-256 pre-hashed bcrypt, old hashes upgraded at sign-in; Show/Hide, Caps Lock, a strength meter, a confirm box |
+| Sign-in | `src/pages/Login.tsx` | Field errors, "your session ended" message, back to the same page afterwards |
+| Rate limits | `app/ratelimit.py` | Every API route: 600 a minute per session or address; webhooks 2,400 |
+| Errors | `app/main.py`, `src/components/errors.tsx` | Unexpected errors: one sentence plus a trace ID; a crash screen, a 404 page, an offline banner |
+| Privacy | `/privacy`, Settings -> **Privacy notice**, lead -> **Download their data** | A public notice from the settings (DPDP Act and Rules 2025); a customer's copy of their data |
+| Screen sizes and accessibility | `frontend/e2e/quality.spec.ts` | Every page at 8 sizes (320-1920 px) and axe-core WCAG 2.2 AA; contrast, touch targets and keyboard-reachable scrolling fixed |
+| Go-live | Settings -> Go-live checklist | New lines: account emails, privacy contact |
+| Database | migration `0013` | `outbound_emails`, `user_tokens`, `rate_limit_hits`; `users.email_verified_at`, `password_changed_at` |
+
+### Test results (sandbox)
+
+- **Backend:** `pytest` **632 passed** on Python 3.13 and 3.11 (577 before Week 13; 54 in
+  `test_week13.py`, older tests updated for the new rules). `ruff` clean.
+- **Database upgrade on a copy of a Week 12 database:** 0012 -> 0013 -> 0012 -> 0013 works and the
+  integrity check passes. The old password still signs in, and its hash is upgraded to `v2:`.
+- **Mutation checks: 12, all caught:**
+  - any reset code accepted;
+  - "Send again" keeping the old link;
+  - a different answer for an unknown email;
+  - the minimum back to 8;
+  - forgot password not rate-limited;
+  - codes kept after sending;
+  - the mailbox on in production;
+  - a reset not ending sessions;
+  - IP-address domains accepted;
+  - an invitation working twice (first missed; a test was added);
+  - the API not rate-limited;
+  - a 500 showing the exception.
+- **Dashboard:** typecheck clean, **90 unit tests passed** (69 + 21), `npm audit` 0. The strength
+  meter loads only on password pages (~250 kB gzipped).
+- **Browser tests:** **24 passed** (20 dashboard, including invitation, forgot password and change
+  of email through the test mailbox, and 4 quality: 8 sizes signed in and out, axe at phone and
+  desktop size, 0 violations).
+- **Found by the new checks, and fixed:**
+  - the catch-all for unexpected errors found an admin changing someone's email failing with a 500
+    (two audit fields with the same name);
+  - axe found low-contrast grey and coloured text, small touch targets, and tables a keyboard
+    couldn't scroll.
+
+### Run it (Windows, PowerShell)
+
+From a fresh copy, follow [Setup_Command.md](../Setup_Command.md). On an existing Week 12 copy:
+
+```powershell
+cd C:\lead-desk\backend
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.lock
+python -m alembic upgrade head          # ... 0012 -> 0013, outbound_emails, user_tokens ...
+python -m pytest                        # 632 passed
+cd ..\frontend
+npm ci                                  # 0 vulnerabilities
+npm test                                # 90 passed
+npm run build
+cd ..\backend
+python -m uvicorn app.main:app
+```
+
+Then, in the browser:
+1. **Team -> Add person** with "Send an invitation email". Open http://127.0.0.1:8000/mailbox in a
+   private window, type their email, open the link, and choose a password of 15 or more characters.
+2. Sign out -> **Forgot password?** -> the same email. The 6-digit code is in the mailbox.
+3. **You** page: change your name or email (codes go to both addresses, both in the mailbox).
+4. http://127.0.0.1:8000/privacy: fill in **Settings -> Privacy notice** and see it change.
+
+Browser tests (server running, demo loaded): `cd ..\frontend; npm run e2e` -> **24 passed**.
+
+**For a real server:** set `SMTP_*` and `EMAIL_FROM` in `backend/.env` (deployment.md, "Account
+emails"). Existing passwords keep working; the 15-character rule applies when a password is next
+set.
+
+### Still open
+
+Two-factor sign-in for admins and an idle timeout (ASVS Level 2), an outside penetration test, and
+a lawyer's review of the privacy notice (release_checklist.md).

@@ -6,6 +6,7 @@ from app.analytics.baseline import SECTION as BASELINE
 from app.catalog.links import SECTION as CONTENT_LINKS
 from app.nurture.config import SECTION as NURTURE
 from app.ops.retention import SECTION as RETENTION
+from app.privacy import SECTION as PRIVACY
 from app.qualify.config import SECTION as QUALIFICATION
 from app.services.assignment import SECTION as ASSIGNMENT
 from app.services.business_settings import ALERTS, BUSINESS, MESSAGING, RATES, TEMPLATES
@@ -23,6 +24,7 @@ SETTINGS = SettingsRegistry(
         ALERTS,
         CONTENT_LINKS,
         RETENTION,
+        PRIVACY,
         BASELINE,
     ]
 )

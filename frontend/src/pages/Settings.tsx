@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useToast } from "../components/toasts";
-import { Button, ErrorNote, Field, Input, PageHeader, Select, Spinner } from "../components/ui";
+import { Button, ErrorNote, Field, Input, PageHeader, Select, Spinner, Textarea } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { dateTime, displayName, TEMPLATE_LABEL } from "../lib/format";
@@ -60,6 +60,7 @@ export const SECTIONS: { key: string; label: string; render: () => ReactNode }[]
   { key: "alerts", label: "Who gets alerts", render: () => <AlertRouting /> },
   { key: "links", label: "Post and ad links", render: () => <ContentLinks /> },
   { key: "customer-data", label: "Customer data", render: () => <CustomerData /> },
+  { key: "privacy", label: "Privacy notice", render: () => <PrivacySettings /> },
   { key: "before", label: "Before automation", render: () => <Baseline /> },
   { key: "go-live", label: "Go-live checklist", render: () => <GoLive /> },
   { key: "system", label: "System", render: () => <System /> },
@@ -885,6 +886,83 @@ function Baseline() {
           <Field label="Notes" htmlFor="b-notes" hint="Where the figures came from, e.g. the September register.">
             <Input id="b-notes" maxLength={1000} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
           </Field>
+          <div>
+            <Button tone="primary" type="submit" busy={save.isPending}>
+              Save
+            </Button>
+          </div>
+          {save.isError && <ErrorNote error={save.error} />}
+        </form>
+      )}
+    </Block>
+  );
+}
+
+interface PrivacyContact {
+  contact_name: string;
+  contact_email: string;
+  contact_phone: string;
+  postal_address: string;
+  extra: string;
+}
+
+/** Week 13 (D-074): who people contact about their data; the public notice at /privacy is written
+ * from these and the other settings. Paste its address into Meta's lead forms. */
+function PrivacySettings() {
+  const editable = useAuth().can("settings.manage");
+  const qc = useQueryClient();
+  const toast = useToast();
+  const remote = useQuery({ queryKey: ["settings", "privacy"], queryFn: () => api<PrivacyContact>("/api/settings/privacy") });
+  const [form, setForm] = useState<PrivacyContact | null>(null);
+  useEffect(() => {
+    if (remote.data) setForm(remote.data);
+  }, [remote.data]);
+  const save = useMutation({
+    mutationFn: () => api<PrivacyContact>("/api/settings/privacy", { method: "PUT", json: form }),
+    onSuccess: (d) => {
+      qc.setQueryData(["settings", "privacy"], d);
+      qc.invalidateQueries({ queryKey: ["privacy"] });
+      toast.show("Saved. The privacy notice shows the new details.");
+    },
+  });
+  const url = `${window.location.origin}/privacy`;
+  const text = (key: keyof PrivacyContact, label: string, hint?: string, type = "text") => (
+    <Field label={label} htmlFor={`p-${key}`} hint={hint}>
+      <Input id={`p-${key}`} type={type} value={form?.[key] ?? ""} onChange={(e) => form && setForm({ ...form, [key]: e.target.value })} />
+    </Field>
+  );
+  return (
+    <Block
+      editable={editable}
+      title="Privacy notice"
+      intro="The notice that tells customers what you keep about them, why, and how to ask for a copy or deletion (India's DPDP Act 2023). It is written from your settings; add who answers privacy questions. Meta's lead forms need its address."
+    >
+      <p className="mb-5 flex flex-wrap items-center gap-2 text-sm">
+        <a href="/privacy" target="_blank" rel="noreferrer" className="font-medium underline">
+          {url}
+        </a>
+        <span className="text-ink-3">- paste this in your lead forms' privacy policy link.</span>
+      </p>
+      {!form ? (
+        <Spinner />
+      ) : (
+        <form
+          className="flex max-w-xl flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate();
+          }}
+        >
+          {text("contact_name", "Who answers privacy questions", "Name of the person (or role) responsible, e.g. the owner.")}
+          {text("contact_email", "Their email", "Customers write here to ask for a copy, a correction or deletion.", "email")}
+          {text("contact_phone", "Their phone (optional)")}
+          <Field label="Postal address (optional)" htmlFor="p-postal_address">
+            <Textarea id="p-postal_address" rows={2} value={form.postal_address} onChange={(e) => setForm({ ...form, postal_address: e.target.value })} />
+          </Field>
+          <Field label="Anything else to add (optional)" htmlFor="p-extra" hint="Shown at the end of the notice. Leave a blank line between paragraphs.">
+            <Textarea id="p-extra" rows={4} maxLength={4000} value={form.extra} onChange={(e) => setForm({ ...form, extra: e.target.value })} />
+          </Field>
+          <p className="text-xs text-ink-3">The notice is a starting point written from what Lead desk does; have it checked by your lawyer.</p>
           <div>
             <Button tone="primary" type="submit" busy={save.isPending}>
               Save

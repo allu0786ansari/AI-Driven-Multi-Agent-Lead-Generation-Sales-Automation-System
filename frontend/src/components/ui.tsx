@@ -31,16 +31,52 @@ export function Button({
   );
 }
 
-export function Field({ label, hint, children, htmlFor }: { label: string; hint?: string; children: ReactNode; htmlFor?: string }) {
+/** A labelled control. Week 13: `error` shows under the control in red and is read out by screen
+ * readers; give the control `{...describedBy(id, error, hint)}` so it is announced with it. */
+export function Field({
+  label,
+  hint,
+  children,
+  htmlFor,
+  error,
+  required,
+}: {
+  label: string;
+  hint?: ReactNode;
+  children: ReactNode;
+  htmlFor?: string;
+  error?: string | null;
+  required?: boolean;
+}) {
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={htmlFor} className="text-sm font-medium text-ink">
         {label}
+        {required ? (
+          <span className="ml-0.5 text-danger" aria-hidden>
+            *
+          </span>
+        ) : null}
       </label>
       {children}
-      {hint && <p className="text-xs text-ink-3">{hint}</p>}
+      {error ? (
+        <p id={htmlFor ? `${htmlFor}-error` : undefined} role="alert" className="text-xs font-medium text-danger">
+          {error}
+        </p>
+      ) : null}
+      {hint ? (
+        <div id={htmlFor ? `${htmlFor}-hint` : undefined} className="text-xs text-ink-3">
+          {hint}
+        </div>
+      ) : null}
     </div>
   );
+}
+
+/** aria-invalid and aria-describedby for a control inside <Field htmlFor={id} error hint>. */
+export function describedBy(id: string, error?: string | null, hint?: unknown) {
+  const ids = [error ? `${id}-error` : "", hint ? `${id}-hint` : ""].filter(Boolean).join(" ");
+  return { id, "aria-invalid": error ? (true as const) : undefined, "aria-describedby": ids || undefined };
 }
 
 const control =
@@ -64,6 +100,16 @@ export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
 
 export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
   return <select {...props} className={controlClass("", props.className)} />;
+}
+
+/** A box that scrolls sideways (wide tables on a phone). Week 13: keyboard users can reach and scroll
+ * it (WCAG 2.1.1), and screen readers hear what it holds. */
+export function ScrollX({ label, className = "", children }: { label: string; className?: string; children: ReactNode }) {
+  return (
+    <div role="region" aria-label={label} tabIndex={0} className={`overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 ${className}`}>
+      {children}
+    </div>
+  );
 }
 
 export function Spinner({ label = "Loading" }: { label?: string }) {

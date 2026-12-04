@@ -186,7 +186,7 @@ python -m scripts.load_catalog
 **What you should see:**
 - **The first command** creates the database `backend\data\app.db`. It prints one line per
   database version. The last is:
-  `Running upgrade 0011 -> 0012, push_subscriptions and alert_preferences.push_on ...`
+  `Running upgrade 0012 -> 0013, outbound_emails, user_tokens, rate_limit_hits ...`
 - **The second command** prints:
   `Created user owner@store.test (admin of a new business, business_id=...)`.
 - **The third command** prints:
@@ -208,7 +208,7 @@ python -m pytest
 ```
 
 This takes about 4 minutes. Rows of dots appear while it runs. The last line must say
-**`577 passed in ...`**. The tests use their own temporary databases, so your `app.db` is not
+**`632 passed in ...`**. The tests use their own temporary databases, so your `app.db` is not
 touched.
 
 ---
@@ -223,9 +223,9 @@ npm run build
 ```
 
 **What you should see:**
-- **`npm ci`** (1-2 minutes): `added 143 packages ...` and `found 0 vulnerabilities`. Warnings
+- **`npm ci`** (1-2 minutes): `added 150 packages ...` and `found 0 vulnerabilities`. Warnings
   marked `npm warn` are fine.
-- **`npm test`**: `Test Files  5 passed (5)` and `Tests  69 passed (69)`.
+- **`npm test`**: `Test Files  6 passed (6)` and `Tests  90 passed (90)`.
 - **`npm run build`**: ends with `✓ built in ...`. This writes the finished dashboard to
   `frontend\dist`, which the server shows to the browser.
 
@@ -293,13 +293,14 @@ Keep this second window open. It is the "customer's phone" for the rest of the t
 
 ## 9. Browser tests (automatic)
 
-This step is optional, but recommended. It is best done now, on fresh demo data. 16 tests click
+This step is optional, but recommended. It is best done now, on fresh demo data. 24 tests click
 through the dashboard in a real Chrome and check:
-- signing in;
+- signing in, inviting a person, forgot password and change of email (through the test mailbox);
 - the leads inbox and replying;
 - products, settings, the team and the audit log;
 - the System page and the go-live checklist;
-- the phone layout.
+- every page at 8 screen sizes, from a 320 px phone to a 1920 px monitor;
+- accessibility (WCAG 2.2 AA) on every page.
 
 The server must still be running (step 7). Open a **third** PowerShell window:
 
@@ -311,12 +312,12 @@ npm run e2e
 
 - `npx playwright install chromium` downloads a test copy of Chromium (about 150 MB), once per
   computer.
-- `npm run e2e` takes about 1-2 minutes. It ends with **`16 passed`**.
+- `npm run e2e` takes about 3-5 minutes. It ends with **`24 passed`**.
 
 The tests leave changes you will see in step 10:
 - Vikram Nair's personal data is erased (the "erase on request" test);
 - meena.cooks is marked as bought;
-- a salesperson "Ravi E2E" and a test product are added.
+- a salesperson "Ravi E2E", an invited person and a test product are added.
 
 To try step 10 on untouched data, [start from scratch](#11-stop-start-again-start-from-scratch)
 first and load the demo again (step 8).
@@ -363,11 +364,18 @@ The server runs in the first window. The second window is the customer.
 6. **Products.** The 8 sample products. Try **Import** with your own CSV, or edit a price.
 
 7. **Team → Add a person.** Enter a name and an email (for example `priya@store.test`). Choose
-   *Salesperson*, then **Add and make a password**. Copy the temporary password.
+   *Salesperson* and **Send an invitation email**, then **Add**.
 
-   Open a **private/incognito window**, go to http://127.0.0.1:8000 and sign in as that person.
-   They must choose their own password first. A salesperson sees only their own leads and fewer
-   pages.
+   In test mode emails are not sent: they wait in the **test mailbox**. Open a
+   **private/incognito window** at http://127.0.0.1:8000/mailbox, type `priya@store.test`, and
+   open the invitation's link. Choose a password: **at least 15 characters** (a short phrase such
+   as `blue kettle market monsoon` works); the bar under it shows how strong it is. A salesperson
+   sees only their own leads and fewer pages.
+
+   **Forgot password:** sign out, click **Forgot password?**, enter `priya@store.test`. The mailbox
+   now has a 6-digit code; type it on the reset page with a new password.
+
+   (The other choice, **Make a temporary password**, shows a password once, to give in person.)
 
 8. **Analytics.** Leads by source, replies, costs, and "Before and now". To fill "Before and now",
    first enter some numbers under **Settings → Before automation**.
@@ -387,7 +395,11 @@ The server runs in the first window. The second window is the customer.
 
 11. **Activity.** Every webhook the server received from "Meta", and what happened to it.
 
-12. **On a phone.** Make the browser window narrow (or press F12 → device toolbar). The navigation
+12. **Privacy.** http://127.0.0.1:8000/privacy is the public privacy notice, written from the
+    settings. Fill in **Settings → Privacy notice** and see it change. On a lead, an admin can
+    **Download their data**.
+
+13. **On a phone.** Make the browser window narrow (or press F12 → device toolbar). The navigation
     moves to the bottom, as on a phone.
 
     Real phone notifications need the server on **https**, so they cannot be tried on
@@ -537,7 +549,10 @@ Paths such as `C:\lead-desk\backend` become `~/lead-desk/backend` (or wherever y
 | `Activate.ps1 cannot be loaded because running scripts is disabled` (also `npm.ps1`) | Run the `Set-ExecutionPolicy` line from step 1. If your organisation blocks it, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` in each new window instead |
 | `pip install` fails with `Microsoft Visual C++ 14.0 is required` or `Failed building wheel` | A package had to be compiled because there is no ready-made one for your Python. Use 64-bit Python 3.13 from python.org (on a Windows ARM laptop: 3.13 or newer) |
 | `Database tables not found or out of date. Run: alembic upgrade head` | Run `python -m alembic upgrade head` in the `backend` folder |
-| `Password ...` refused by `create_user` | Use the password from this guide, or one of 8-72 characters that is not a common password and not the email |
+| `Password ...` refused by `create_user` | Use the password from this guide, or one of 15-128 characters that is not a common password and not the email |
+| A new password is refused with "at least 15 characters" | New passwords need 15 or more (Week 13). Use a short phrase of 3-4 words. Existing passwords keep working |
+| An invitation or reset code doesn't appear | In test mode it is in the test mailbox: http://127.0.0.1:8000/mailbox. Wait up to 5 seconds (the worker sends it) and press **Refresh** |
+| `Too many requests` | Forgot password and codes are limited (5 an hour per email). Wait, or start from scratch (step 11) |
 | `npm ci` fails with `EBADENGINE` or a syntax error | Node.js is too old. Install Node.js 24 LTS |
 | `npm ci` fails with `ENAMETOOLONG` or a path error | The folder is too deep. Move the project to `C:\lead-desk` (step 1) |
 | The browser shows `{"detail":"Not Found"}` at http://127.0.0.1:8000 | The dashboard was not built. Run `npm run build` in `frontend` (step 6), then restart the server |
@@ -558,8 +573,8 @@ steps 2-9 of this guide on a Windows machine, in Windows PowerShell 5.1, with Py
 3.15, and every run gives:
 - the install from `requirements-dev.lock`, with `pip check` clean;
 - the database, the account and the catalog;
-- `577 passed` (backend), `69 passed` (dashboard) and the build;
-- 8 demo customers and `16 passed` (browser tests).
+- `632 passed` (backend), `90 passed` (dashboard) and the build;
+- 8 demo customers and `24 passed` (browser tests).
 
 The only stand-in is Notepad: the three `.env` edits are made by a script.
 

@@ -3,7 +3,7 @@ import { ArrowLeft, Check, Copy, Download, Link2, Trophy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Card, Facts, PeriodPicker, Tile, type Period } from "../components/report";
-import { Button, Empty, ErrorNote, PageHeader, Spinner } from "../components/ui";
+import { Button, Empty, ErrorNote, PageHeader, ScrollX, Spinner } from "../components/ui";
 import { api, getToken } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { minutesText, shortTime } from "../lib/format";
@@ -21,7 +21,7 @@ function Statement({ page }: { page: PersonPage }) {
     return <p className="text-sm text-ink-3">No credits in this period yet.</p>;
   }
   return (
-    <div className="overflow-x-auto">
+    <ScrollX label="Credit statement">
       <table className="w-full min-w-[28rem] text-left text-sm">
         <thead className="text-ink-3">
           <tr className="border-b border-rule">
@@ -50,7 +50,7 @@ function Statement({ page }: { page: PersonPage }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollX>
   );
 }
 
@@ -266,7 +266,7 @@ export function TeamPerformance() {
             {t!.people.length === 0 ? (
               <Empty title="No salespeople yet">Add them on the Team page.</Empty>
             ) : (
-              <div className="overflow-x-auto">
+              <ScrollX label="Salespeople">
                 <table className="w-full min-w-[46rem] text-left text-sm">
                   <thead className="text-ink-3">
                     <tr className="border-b border-rule">
@@ -310,7 +310,7 @@ export function TeamPerformance() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollX>
             )}
           </Card>
           <Rules />

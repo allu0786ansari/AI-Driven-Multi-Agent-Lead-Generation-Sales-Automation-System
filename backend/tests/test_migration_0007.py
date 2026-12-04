@@ -34,7 +34,7 @@ def _week6_database(tmp_path: Path) -> str:
                 "INSERT INTO users (user_id, email, password_hash, business_name, product_category, "
                 "is_active, created_at) VALUES (:id, 'owner@shop.in', :pw, 'Sharma Kitchen', 'Kitchen', 1, :now)"
             ),
-            {"id": BUSINESS, "pw": hash_password("old-password-1"), "now": NOW},
+            {"id": BUSINESS, "pw": hash_password("old-password-number-1"), "now": NOW},
         )
         c.execute(
             text(
@@ -95,7 +95,7 @@ def test_week6_data_becomes_a_business_with_its_first_admin(tmp_path: Path) -> N
 
     init_engine(url)  # the same email and password still sign in
     with session_scope() as s:
-        signed = AuthService(s).sign_in("owner@shop.in", "old-password-1")
+        signed = AuthService(s).sign_in("owner@shop.in", "old-password-number-1")
         assert signed.user.role == "admin" and signed.user.business.business_name == "Sharma Kitchen"
 
 

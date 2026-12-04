@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -14,9 +17,14 @@ import jwt
 from app.config import get_settings
 from app.db.base import utcnow
 
-# bcrypt only uses the first 72 bytes; reject longer passwords instead of truncating silently.
-MAX_PASSWORD_BYTES = 72
-MIN_PASSWORD_LENGTH = 8
+# Password rules (Week 13, D-071; NIST SP 800-63B-4, 2025): with no second factor a new password
+# needs at least 15 characters; long passphrases are welcome. Each Unicode character counts as
+# one (after NFC normalization). No rules about digits or symbols, no forced changes.
+MIN_PASSWORD_LENGTH = 15
+MAX_PASSWORD_LENGTH = 128
+# Passwords set before Week 13 were hashed with plain bcrypt, which only reads 72 bytes.
+MAX_LEGACY_PASSWORD_BYTES = 72
+_V2 = "v2:"  # bcrypt over the SHA-256 of the password: any length, nothing truncated
 
 
 class PasswordPolicyError(ValueError):
@@ -30,32 +38,108 @@ def _common_passwords() -> frozenset[str]:
     return frozenset(line.strip() for line in lines if line.strip() and not line.startswith("#"))
 
 
-def validate_password(password: str, email: str | None = None) -> None:
-    """Length, and not one of ~47,000 common or breached passwords or the person's own email (Week 11)."""
-    if len(password) < MIN_PASSWORD_LENGTH:
-        raise PasswordPolicyError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
-    if len(password.encode("utf-8")) > MAX_PASSWORD_BYTES:
-        raise PasswordPolicyError(f"Password must be at most {MAX_PASSWORD_BYTES} bytes")
-    lowered = password.strip().lower()
-    if lowered in _common_passwords():
-        raise PasswordPolicyError(
-            "That password is one of the most common ones and easy to guess. "
-            "Choose another: a few unrelated words work well."
+def normalize_password(password: str) -> str:
+    """NFC, so "é" typed two ways is one password. Nothing is trimmed or changed otherwise."""
+    return unicodedata.normalize("NFC", password)
+
+
+def _squash(text: str) -> str:
+    return "".join(ch for ch in text.lower() if ch.isalnum())
+
+
+def _is_run(text: str) -> bool:
+    """One character repeated, or a straight run like 123456... or abcdef... (either way)."""
+    t = _squash(text)
+    if len(t) < 2:
+        return True
+    if len(set(t)) == 1:
+        return True
+    steps = {ord(b) - ord(a) for a, b in zip(t, t[1:], strict=False)}
+    return steps <= {1, -9} or steps <= {-1, 9}  # digits wrap: ...7890123...
+
+
+def password_problems(
+    password: str, *, email: str | None = None, name: str | None = None, business: str | None = None
+) -> list[str]:
+    """Every reason this password can't be used, in plain words (empty: it can).
+
+    The person's own email, name and business name count as "expected" passwords (NIST asks
+    for context-specific words in the blocklist), with or without spaces and punctuation.
+    """
+    pw = normalize_password(password)
+    problems: list[str] = []
+    if len(pw) < MIN_PASSWORD_LENGTH:
+        problems.append(
+            f"Use at least {MIN_PASSWORD_LENGTH} characters. A few unrelated words are easy to remember, "
+            'like "mango lassi on sunday".'
         )
-    if email and lowered in (email.lower(), email.lower().split("@")[0]):
-        raise PasswordPolicyError("Choose a password that is not your email address")
+    if len(pw) > MAX_PASSWORD_LENGTH:
+        problems.append(f"Use at most {MAX_PASSWORD_LENGTH} characters.")
+    lowered = pw.strip().lower()
+    squashed = _squash(pw)
+    if lowered in _common_passwords() or squashed in _common_passwords():
+        problems.append("That is one of the most common passwords and easy to guess. Choose another.")
+    elif _is_run(pw):
+        problems.append("A repeated character or a run like 123456 or abcdef is easy to guess.")
+    context = []
+    if email:
+        context += [email, email.split("@")[0]]
+    if name:
+        context.append(name)
+    if business:
+        context.append(business)
+    for word in context:
+        w = _squash(word)
+        # Mostly that word ("meenasharma2026!"): what is left after removing it is too short.
+        if len(w) >= 4 and w in squashed and len(squashed.replace(w, "")) < 5:
+            problems.append("Choose a password that is not your email, your name or the business name.")
+            break
+    return problems
+
+
+def validate_password(
+    password: str, email: str | None = None, *, name: str | None = None, business: str | None = None
+) -> None:
+    """Raise PasswordPolicyError with the first problem (see `password_problems`)."""
+    problems = password_problems(password, email=email, name=name, business=business)
+    if problems:
+        raise PasswordPolicyError(problems[0])
+
+
+def _prehash(password: str) -> bytes:
+    digest = hashlib.sha256(normalize_password(password).encode("utf-8")).digest()
+    return base64.b64encode(digest)  # 44 ASCII bytes, no NUL: safe for bcrypt
 
 
 def hash_password(password: str) -> str:
+    """bcrypt (cost 12) over SHA-256, so the whole password counts whatever its length."""
     validate_password(password)
-    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("ascii")
+    return _V2 + bcrypt.hashpw(_prehash(password), bcrypt.gensalt(rounds=12)).decode("ascii")
 
 
 def verify_password(password: str, password_hash: str) -> bool:
+    """Checks new ("v2:") and pre-Week 13 (plain bcrypt) hashes. An empty hash never matches."""
+    if not password_hash:
+        return False
     try:
-        return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("ascii"))
+        if password_hash.startswith(_V2):
+            return bcrypt.checkpw(_prehash(password), password_hash[len(_V2) :].encode("ascii"))
+        raw = password.encode("utf-8")
+        if len(raw) > MAX_LEGACY_PASSWORD_BYTES:
+            return False
+        return bcrypt.checkpw(raw, password_hash.encode("ascii"))
     except ValueError:
         return False
+
+
+def needs_rehash(password_hash: str) -> bool:
+    """True for a pre-Week 13 hash: upgraded the next time its owner signs in."""
+    return bool(password_hash) and not password_hash.startswith(_V2)
+
+
+def rehash(password: str) -> str:
+    """The v2 hash of a password already accepted at sign-in (no policy check: it is theirs)."""
+    return _V2 + bcrypt.hashpw(_prehash(password), bcrypt.gensalt(rounds=12)).decode("ascii")
 
 
 @dataclass(frozen=True)

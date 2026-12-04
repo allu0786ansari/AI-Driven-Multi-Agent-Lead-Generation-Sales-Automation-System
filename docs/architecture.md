@@ -152,6 +152,23 @@ people and the worker act at once (D-055):
 | `PushAlertSender`, `PushDevices`, `alerts/webpush.py` (Week 12) | Push as a fourth alert channel next to email and Telegram; the devices per person; RFC 8291/8292 (D-066). |
 | `BaselineComparison` (`analytics/queries.py`, Week 12) | A `Section` putting the "before" figures next to the period's (D-068). |
 
+## Accounts by email (Week 13)
+
+| Piece | What it does |
+|---|---|
+| `domain/email.py` | The one rule for email addresses (`validate_email`, `EmailAddress` for request models) and typo hints (D-070). |
+| `auth/security.py` | The password rules (`password_problems`, NIST SP 800-63B-4) and `v2:` hashing with upgrade at sign-in (D-071). |
+| `AccountService` (`services/accounts.py`) | Invitations, reset codes, change and confirmation of email; secrets stored as HMAC hashes in `user_tokens`; `RateLimiter` over `rate_limit_hits` (D-072). |
+| `mail/templates.py` -> `Email`; `mail/outbox.py` | Account emails, queued in the request's transaction (`outbound_emails`) and sent by the worker over SMTP, or kept for the test mailbox (D-070). |
+| `RateLimitMiddleware` (`ratelimit.py`) | A token bucket per session or address on every API route (D-073). |
+| `privacy.py` | The privacy notice built from settings, and a customer's copy of their data (D-074). |
+
+```
+request ──> AccountService ──> user_tokens (hash)  ┐ one transaction
+                         └───> outbound_emails     ┘
+worker  ──> deliver_queued() ──> SMTP  (or "logged" for /mailbox)
+```
+
 ## Still function-style, on purpose (review, Week 10)
 
 | Module | Why it stays as functions |
@@ -178,5 +195,6 @@ interchangeable versions of one of them (for example a second nurture strategy).
 | 10 (done) | Analytics as query classes; audit chain as `AuditChain`; concurrency rules; review of what is still function-style (above) |
 | 11 (done) | Operations as classes: `SystemHealth`, `OffsiteTarget`, `OpsJobs`, `RetentionPolicy` (above) |
 | 12 (done) | `GoLiveCheck`, push as an `AlertSender` with `PushDevices`, `BaselineComparison` as an analytics `Section` |
+| 13 (done) | `AccountService`, `RateLimiter`, `RateLimitMiddleware`, account emails as `Email` templates through a queue; email and password rules in one place each (above) |
 
 Older modules keep working while this happens; they move when a week's feature touches them.

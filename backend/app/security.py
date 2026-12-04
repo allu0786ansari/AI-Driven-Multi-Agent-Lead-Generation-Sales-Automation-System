@@ -108,6 +108,7 @@ class SecurityMiddleware:
                 received += len(message.get("body", b""))
                 if received > limit:
                     too_large = True
+                    scope[BODY_TOO_LARGE] = True  # Week 13: the 500 catch-all lets this one through
                     raise _BodyTooLarge
             return message
 
@@ -140,6 +141,9 @@ class SecurityMiddleware:
 
 class _BodyTooLarge(Exception):
     pass
+
+
+BODY_TOO_LARGE = "lead_desk.body_too_large"
 
 
 def _content_length(scope: Scope) -> int | None:

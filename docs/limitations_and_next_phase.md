@@ -57,6 +57,7 @@ Everything on the build side for running it every day on a server:
 |---|---|
 | 11 | Server kit (Caddy HTTPS, `install.sh`, `update.py` with rollback of code and database), security headers and checks, server-side sign-out, encrypted off-site backups, System page and system alerts, uptime heartbeat, customer-data retention, dependency scanning, load test with a slow model, parallel replies |
 | 12 | The dashboard as a phone app with push notifications, the go-live checklist, Before and now on Analytics, guides (go_live.md, guide_salesperson.md, guide_admin.md) |
+| 13 | Baseline release requirements (release_checklist.md): invitations by email, forgot password with an emailed code, change of email, NIST password rules, email validation, rate limits on every route, one answer for unexpected errors, a privacy notice and a customer's copy of their data, every page tested at 8 screen sizes and for WCAG 2.2 AA |
 
 **What is left is the business's part** (docs/go_live.md):
 - Meta approvals and tokens;
@@ -212,5 +213,8 @@ fingerprint off the machine every week, and keep a copy of the backups off it to
    - Several businesses per installation: per-business Meta tokens and the Connections page (spec
      Section 8). The business ID on every table and the isolation tests are already in place.
    - (Done in Phase 2: roles for owner and salesperson, lead assignment.)
-6. **Nice to have:** voice-note transcription (Whisper), photos of a product matched to the
+6. **Accounts, after Week 13:** two-factor sign-in (an authenticator app) for admins, an idle
+   timeout if PCs are shared, an outside penetration test, and a lawyer's review of the privacy
+   notice (release_checklist.md).
+7. **Nice to have:** voice-note transcription (Whisper), photos of a product matched to the
    catalog, a payment link in the chat, Google Sheets as a two-way catalog source.

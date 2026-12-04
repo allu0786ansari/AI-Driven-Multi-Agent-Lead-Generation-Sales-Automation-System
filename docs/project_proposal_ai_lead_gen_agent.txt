@@ -1,8 +1,39 @@
 PROJECT PROPOSAL
 AI-Driven Multi-Agent Lead Generation & Sales Automation System
 ==================================================================
-Revision 13 - 6 December 2026 (Week 12 build: ready to go live)
+Revision 14 - 7 December 2026 (Week 13 build: baseline release
+requirements)
 (Companion document: technical_implementation_spec.txt)
+
+
+REVISION 14 NOTES (see docs/DECISIONS.md D-070 to D-075,
+docs/release_checklist.md)
+---------------------------------------------------------
+- Week 13 (built): the 18 baseline requirements every user-facing
+  product is expected to meet were checked one by one; all are in
+  place, nine added or completed this week:
+  - New salespeople get an invitation email and choose their own
+    password; nobody reads a password out any more.
+  - "Forgot password" sends a 6-digit code by email (15 minutes, 5
+    tries). Admins can send a reset code too.
+  - Changing your email is confirmed at both addresses; every password
+    or email change is notified.
+  - Passwords follow the current US standard (NIST SP 800-63B-4, 2025):
+    at least 15 characters, common and breached ones refused, no forced
+    symbols or changes; a strength meter helps.
+  - Email addresses are checked the same way everywhere, with
+    "did you mean gmail.com?".
+  - Limits on how fast anyone can call the system; unexpected errors
+    show a reference number, never internals.
+  - A privacy notice written from the business's settings (DPDP Act
+    and Rules), linked from the sign-in page and usable as Meta's
+    lead-form privacy link; admins can give a customer a copy of their
+    data.
+  - Every page is tested at 8 screen sizes, phone to large monitor, and
+    for accessibility (WCAG 2.2 AA).
+- Account emails need SMTP set up on the server (docs/deployment.md).
+- Recommended next: two-factor sign-in for admins, an outside
+  penetration test, and a lawyer's review of the privacy notice.
 
 
 REVISION 13 NOTES (see docs/DECISIONS.md D-066 to D-068)
@@ -638,6 +669,11 @@ Week 11 (built): server, security, backups, monitoring
 Week 12 (built, Rev 13): go-live readiness
   - Phone app with alerts; go-live checklist; before/after comparison;
     guides
+Week 13 (built, Rev 14): baseline release requirements
+  - Accounts by email (invitations, forgot password by code, change of
+    email); current password rules; rate limits; error handling;
+    privacy notice; screen-size and accessibility tests
+    (docs/release_checklist.md)
 Build side complete; next: the business's go-live steps
 (docs/go_live.md).
 
@@ -726,9 +762,13 @@ Instagram / Facebook
 - Request only the permissions the system actually uses.
 
 Data protection (if the business sells in India)
-- The Digital Personal Data Protection Rules, 2025 are being phased in;
-  the main notice, consent and breach obligations apply from 14 May 2027.
-- Build now: a clear consent notice, consent records, data minimisation,
-  the ability to delete a lead's data on request, and breach handling.
+- The Digital Personal Data Protection Rules, 2025 (notified 13 November
+  2025) are being phased in; the main notice, consent and breach
+  obligations apply from 13 May 2027.
+- Built: consent records (Week 5), deletion on request (Week 5), a
+  retention period (Week 11), a privacy notice generated from the
+  settings, a customer's copy of their data, and a breach plan
+  (Week 13, docs/security_review.md). The business has the notice
+  reviewed and names its privacy contact.
 - Keep personal data out of application logs; restrict who can open the
   Sheets mirror.

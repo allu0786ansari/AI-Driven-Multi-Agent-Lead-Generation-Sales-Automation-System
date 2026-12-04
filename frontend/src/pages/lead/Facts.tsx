@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { HeatBar, Score, StatusWord } from "../../components/heat";
 import { useToast } from "../../components/toasts";
 import { Button, Input, Select } from "../../components/ui";
-import { api } from "../../lib/api";
+import { api, download } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import {
   consentText,
@@ -219,7 +219,14 @@ function Erase({ lead }: { lead: LeadDetail }) {
         <p className="text-sm text-ink-3">If the customer asks you to delete their data, ask an admin to erase it.</p>
       ) : (
         <div className="flex flex-col items-start gap-2">
-          <p className="text-sm text-ink-3">If the customer asks you to delete their data.</p>
+          <p className="text-sm text-ink-3">If the customer asks for a copy of their data, or to delete it.</p>
+          <Button
+            onClick={() =>
+              download(`/api/leads/${lead.lead_id}/export`, "customer-data.json").catch((e: Error) => toast.show(e.message, { tone: "error" }))
+            }
+          >
+            Download their data
+          </Button>
           <Button tone="danger" onClick={() => setConfirming(true)}>
             Erase personal data
           </Button>

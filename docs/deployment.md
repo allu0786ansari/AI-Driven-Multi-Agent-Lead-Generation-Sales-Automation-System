@@ -70,6 +70,7 @@ dashboard lists what is still missing under "Before real customers use it".
 | `ALERTS_MODE=live`, SMTP or Telegram | Alerts reach people | Week 3 RUNLOG |
 | `OFFSITE_BACKUP`, `S3_*` | Encrypted backups off the server | below |
 | `HEALTHCHECK_PING_URL` | Someone is told when it stops | below |
+| `SMTP_*`, `EMAIL_FROM` | Invitations and password-reset codes | below, "Account emails" |
 
 Then apply them:
 ```bash
@@ -138,6 +139,27 @@ $C exec app python -m scripts.backup offsite-fetch app-20261205-013000.db   # do
 also get it by email every week. Keep those emails.
 
 ---
+
+## Account emails (Week 13)
+
+Invitations, password-reset codes and "your password was changed" notices are sent by email
+whenever `SMTP_HOST` is set, also while `ALERTS_MODE=test`. Without SMTP, nobody can reset a
+forgotten password themselves.
+
+```
+SMTP_HOST=smtp.yourmail.in
+SMTP_PORT=587
+SMTP_USERNAME=desk@yourshop.in
+SMTP_PASSWORD=...
+EMAIL_FROM=Lead desk <desk@yourshop.in>
+```
+
+- `EMAIL_FROM` is required once SMTP is set. Use an address on your own domain, and add the
+  **SPF** and **DKIM** records your mail provider gives you, so the emails don't land in spam.
+- Sending is retried after 1, 5, 15 and 60 minutes. Settings -> Go-live checklist -> Account
+  emails shows anything stuck.
+- `TEST_MAILBOX` (the `/mailbox` page that shows emails instead of sending them) is for testing
+  only. The server refuses to start in production with it on.
 
 ## Phone notifications (Week 12)
 

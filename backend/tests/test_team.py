@@ -24,7 +24,7 @@ from app.repositories.base import BusinessScopedRepository
 from app.services.team import TeamService, temporary_password
 from tests.conftest import TEST_PASSWORD, add_member, login, register_business
 
-TEMP = re.compile(r"^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$")
+TEMP = re.compile(r"^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$")
 
 
 def _audit(*actions: str) -> list[str]:
@@ -96,6 +96,10 @@ def test_every_dashboard_route_checks_a_permission(
     open_on_purpose = {
         "/api/health", "/api/auth/login", "/api/auth/me", "/api/auth/password",
         "/api/auth/logout", "/api/auth/logout-everywhere",  # Week 11: your own session only
+        # Week 13: signed out by nature, or your own account only
+        "/api/auth/forgot", "/api/auth/reset", "/api/auth/invite/check", "/api/auth/invite/accept",
+        "/api/auth/password-check", "/api/mailbox", "/api/auth/email", "/api/auth/email/confirm",
+        "/api/auth/email/verify", "/api/auth/email/verify/confirm", "/api/privacy",
     }  # fmt: skip
     checked, open_ = 0, []
     for path, ops in client.get("/openapi.json").json()["paths"].items():
@@ -180,7 +184,8 @@ def test_me_tells_the_dashboard_what_to_show(client: TestClient, auth_headers, s
 
 def test_add_a_salesperson_who_must_choose_a_password(client: TestClient, auth_headers) -> None:  # noqa: ANN001
     r = client.post(
-        "/api/team", json={"email": " Priya@Example.com ", "name": "Priya", "role": "salesperson"},
+        "/api/team", json={"email": " Priya@Example.com ", "name": "Priya", "role": "salesperson",
+                           "method": "password"},
         headers=auth_headers,
     )  # fmt: skip
     assert r.status_code == 201, r.text
@@ -203,7 +208,7 @@ def test_add_a_salesperson_who_must_choose_a_password(client: TestClient, auth_h
     short = client.post(
         "/api/auth/password", json={"current_password": temp, "new_password": "short"}, headers=headers
     )
-    assert short.status_code == 422 and "at least 8" in short.json()["detail"]
+    assert short.status_code == 422 and "at least 15" in short.json()["detail"]
     same = client.post(
         "/api/auth/password", json={"current_password": temp, "new_password": temp}, headers=headers
     )

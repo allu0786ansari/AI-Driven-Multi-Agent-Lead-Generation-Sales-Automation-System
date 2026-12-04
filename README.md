@@ -8,12 +8,12 @@
 and handed to the right salesperson, with a full audit trail.**
 
 [![CI](https://github.com/allu0786ansari/AI-Driven-Multi-Agent-Lead-Generation-Sales-Automation-System/actions/workflows/ci.yml/badge.svg)](https://github.com/allu0786ansari/AI-Driven-Multi-Agent-Lead-Generation-Sales-Automation-System/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.12.0-1f3a5f)
+![Version](https://img.shields.io/badge/version-0.13.0-1f3a5f)
 ![Python](https://img.shields.io/badge/Python-3.11%E2%80%933.15-3776AB?logo=python&logoColor=white)
 ![Platforms](https://img.shields.io/badge/tested%20on-Windows%20%7C%20Linux-555)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.143-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
-![Tests](https://img.shields.io/badge/tests-577%20%2B%2069%20%2B%2016%20e2e-2e7d32)
+![Tests](https://img.shields.io/badge/tests-632%20%2B%2090%20%2B%2024%20e2e-2e7d32)
 ![Security](https://img.shields.io/badge/OWASP%20ASVS%205.0-Level%201-5b2c83)
 
 [Quick start](#9-getting-started) · [Screenshots](#6-screenshots) · [Architecture](#4-system-architecture) ·
@@ -83,8 +83,11 @@ Two design principles run through the system:
   0 errors).
 - **Held-out evaluation:** with no language model at all, product answers were correct in 92.9% of
   cases and no reply contained a wrong price.
-- **Tests:** the system ships with 662 automated tests and is reviewed against OWASP ASVS 5.0
-  Level 1.
+- **Tests:** the system ships with 746 automated tests, including every page at 8 screen sizes and
+  a WCAG 2.2 AA accessibility audit, and is reviewed against OWASP ASVS 5.0 Level 1.
+- **Accounts:** invitations by email, forgot password with an emailed one-time code, and password
+  rules from NIST SP 800-63B-4; all 18 baseline release requirements are mapped in
+  [docs/release_checklist.md](docs/release_checklist.md).
 - **Deployment:** one command gives HTTPS, encrypted off-site backups, monitoring and self-rolling-back
   updates.
 
@@ -156,6 +159,12 @@ control, breaking platform rules or compromising customers' data?*
    - Health monitoring.
    - Web Push notifications implemented from the RFCs.
    - A go-live checklist that tests the real external connections.
+7. **Standard account security for a small team.**
+   - Invitations instead of shared passwords; forgot password by a one-time emailed code; change
+     of email confirmed at both addresses (OWASP Forgot Password cheat sheet).
+   - NIST SP 800-63B-4 password rules (15+ characters, breached-password blocklist, no
+     composition rules) with SHA-256 pre-hashed bcrypt so long passphrases keep every character.
+   - Rate limits on every route, and the same answer for known and unknown emails.
 
 ---
 
@@ -447,10 +456,10 @@ It reports the estimate per lead, per qualified lead and per sale. In the demo, 
 
 | Check | Result |
 |---|---|
-| Backend tests (pytest): Linux on Python 3.11, 3.13 and 3.14; Windows on 3.13, 3.14 and 3.15 | **577 passed** |
-| Dashboard unit tests (Vitest) | **69 passed** |
-| End-to-end browser tests (Playwright, through the production container) | **16 passed** |
-| Deliberate rule-breaking (mutations) to prove the tests catch it | every one caught (20 in Week 9, 17 in Week 10, 16 in Week 12) |
+| Backend tests (pytest): Linux on Python 3.11, 3.13 and 3.14; Windows on 3.13, 3.14 and 3.15 | **632 passed** |
+| Dashboard unit tests (Vitest) | **90 passed** |
+| End-to-end browser tests (Playwright, through the production container) | **24 passed**, including every page at 8 screen sizes (320-1920 px) and axe-core WCAG 2.2 AA with 0 violations |
+| Deliberate rule-breaking (mutations) to prove the tests catch it | every one caught (20 in Week 9, 17 in Week 10, 16 in Week 12, 12 in Week 13) |
 | Permission drill: every route × signed-out, salesperson and admin, and cross-business | no route open by accident |
 | CI on every push (7 jobs) | tests, lint, `pip-audit`, `npm audit`, Trivy image scan, a production deploy with a forced failed update that must roll back, and `Setup_Command.md` run on a real Windows machine (Windows PowerShell 5.1) |
 
@@ -464,18 +473,18 @@ personal data. The review, with tests for each line and the known gaps, is in
 
 | Area | Controls |
 |---|---|
-| **Authentication** | bcrypt; rejects ~47,000 common or breached passwords; account lockout (5 failures → 15 minutes); temporary passwords must be changed |
+| **Authentication** | NIST SP 800-63B-4 passwords [11]: 15-128 characters, ~47,000 common or breached passwords refused, no composition rules; bcrypt over SHA-256; account lockout (5 failures → 15 minutes); invitations by email; forgot password by a 6-digit emailed code (15 minutes, 5 tries, same answer for unknown emails) [12]; change of email confirmed at both addresses |
 | **Sessions** | JWT HS256 with a 12-hour expiry; server-side revocation (`jti` and token version); "sign out everywhere" |
 | **Authorisation** | Deny by default: every route declares a permission, and an automated drill calls every route as every role. Data is isolated per business and per salesperson in the repository layer |
-| **Web** | Strict Content-Security-Policy (no `unsafe-inline`), HSTS, no-store API caching, streamed request-size limit (413) |
+| **Web** | Strict Content-Security-Policy (no `unsafe-inline`), HSTS, no-store API caching, streamed request-size limit (413), rate limits on every route (429), unexpected errors answered with a trace ID only |
 | **Integrations** | HMAC-SHA256 webhook signatures with constant-time comparison. Outbound calls only to configured hosts; push subscriptions are allowlisted to the browsers' push services (SSRF protection) |
 | **Cryptography** | AES-256-GCM (chunked, truncation-proof) for off-site backups; Web Push per RFC 8291 and 8292 [2, 3], verified against the RFC test vector |
 | **Supply chain** | Locked dependencies; `pip-audit`, `npm audit` and a Trivy image scan on every push; runs as a non-root container user |
-| **Privacy** | Personal data masked in logs; erasure on request; automatic erasure after a chosen period of inactivity; raw webhooks deleted after 90 days |
+| **Privacy** | A public privacy notice generated from the settings; a customer's copy of their data; personal data masked in logs; erasure on request; automatic erasure after a chosen period of inactivity; raw webhooks deleted after 90 days; a breach plan |
 | **Meta policy** | Explicit WhatsApp opt-in, STOP honoured at once, the 24-hour customer-service window, templates only when approved |
 
 These features support privacy-law obligations such as India's Digital Personal Data Protection
-Act, 2023. The business remains responsible for its own legal review (retention period, notices).
+Act, 2023 and the DPDP Rules, 2025 [13]. The business remains responsible for its own legal review (retention period, the notice's wording).
 
 ---
 
@@ -582,7 +591,7 @@ pilot).
 │   ├── alembic/             12 migrations
 │   ├── scripts/             simulate, evaluate, load test, backup, go-live, create_user ...
 │   ├── data/                sample catalog, evaluation sets
-│   └── tests/               577 tests
+│   └── tests/               632 tests
 ├── frontend/                React dashboard (src/), Vitest unit tests, Playwright e2e/
 ├── deploy/                  Caddyfile, production compose, install.sh, update.py
 ├── docs/                    proposal, spec, architecture, decisions, run log, guides, screenshots
@@ -598,7 +607,7 @@ of TypeScript.
 
 ## 13. Development process
 
-The system was built in **12 weekly increments** across three phases. Each week was built on its
+The system was built in **13 weekly increments** across three phases. Each week was built on its
 own branch and merged by pull request only when the full test suite of all previous weeks passed
 in CI.
 
@@ -616,13 +625,14 @@ in CI.
 | | 10 | Audit log page, tamper-evident chain, multi-user concurrency drills |
 | **3. Production** | 11 | Deployment with HTTPS, hardening, encrypted off-site backups, monitoring, retention, load test |
 | | 12 | Phone app with push notifications, go-live checklist, before-and-now comparison, user guides |
+| | 13 | Baseline release requirements: accounts by email, NIST passwords, rate limits, error handling, privacy notice, screen-size and accessibility tests |
 
 The engineering record:
-- **[docs/DECISIONS.md](docs/DECISIONS.md):** 69 recorded design decisions, each with its
+- **[docs/DECISIONS.md](docs/DECISIONS.md):** 75 recorded design decisions, each with its
   rationale and the documents it changed.
 - **[docs/RUNLOG.md](docs/RUNLOG.md):** what was built each week, how to run it, test results and
   problems found.
-- **Specification and proposal:** revised alongside the code (spec Rev 14, proposal Rev 13).
+- **Specification and proposal:** revised alongside the code (spec Rev 15, proposal Rev 14).
 
 To continue the project in a new Claude conversation, point it at this repository and ask it to
 read `docs/RUNLOG.md` and `docs/DECISIONS.md` first.
@@ -637,7 +647,7 @@ read `docs/RUNLOG.md` and `docs/DECISIONS.md` first.
 | Hindi and Tamil script go to a person with the default embedding | `bge-m3` multilingual embeddings via Ollama |
 | Voice notes and images are not understood | Speech-to-text and vision models behind the same `LLMClient` interface |
 | One business per installation; SQLite allows one writer | PostgreSQL with pgvector; multi-tenant deployment with a secrets manager |
-| No MFA for admins; no idle session timeout | TOTP for admins (ASVS Level 2) |
+| No MFA for admins; no idle session timeout | TOTP for admins (ASVS Level 2), which also allows NIST's 8-character minimum for them |
 | Not yet tried with a real team or externally penetration-tested | A 2-week pilot ([docs/go_live.md](docs/go_live.md)); an external test before payments |
 
 Details: [docs/limitations_and_next_phase.md](docs/limitations_and_next_phase.md).
@@ -654,7 +664,8 @@ Details: [docs/limitations_and_next_phase.md](docs/limitations_and_next_phase.md
 | [docs/architecture.md](docs/architecture.md) | Backend design: domain, repositories, services, permissions, concurrency |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Every deviation from the proposal or spec, and why |
 | [docs/RUNLOG.md](docs/RUNLOG.md) | Week-by-week build log with run instructions and test results |
-| [docs/security_review.md](docs/security_review.md) | OWASP ASVS 5.0 review: controls, tests, known gaps |
+| [docs/security_review.md](docs/security_review.md) | OWASP ASVS 5.0 review: controls, tests, known gaps, breach plan |
+| [docs/release_checklist.md](docs/release_checklist.md) | The 18 baseline release requirements: status, evidence, what is open |
 | [docs/deployment.md](docs/deployment.md) | Server with HTTPS, off-site backups, monitoring, updates with rollback |
 | [docs/go_live.md](docs/go_live.md) | Going live: the business's own steps, in order |
 | [docs/meta_setup.md](docs/meta_setup.md) | Meta and WhatsApp setup, webhooks, templates, opt-in |
@@ -685,3 +696,9 @@ Details: [docs/limitations_and_next_phase.md](docs/limitations_and_next_phase.md
    Security Symposium*, 2009.
 10. Meta. *WhatsApp Cloud API*, *Messenger Platform*, *Instagram Messaging* and *Lead Ads*
     developer documentation. https://developers.facebook.com/docs/
+11. NIST. *Digital Identity Guidelines: Authentication and Authenticator Management.* SP 800-63B-4,
+    2025.
+12. OWASP Foundation. *Forgot Password Cheat Sheet* and *Authentication Cheat Sheet*, OWASP Cheat
+    Sheet Series.
+13. Government of India. *Digital Personal Data Protection Act, 2023* and *Digital Personal Data
+    Protection Rules, 2025*.

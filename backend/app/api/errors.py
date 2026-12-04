@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError
@@ -32,6 +34,17 @@ def _busy(_: Request, exc: Exception) -> JSONResponse:
             headers={"Retry-After": "2"},
         )
     raise exc
+
+
+def unexpected_error(exc: Exception, trace: str) -> JSONResponse:
+    """Week 13: anything the handlers above don't cover. The person gets one plain sentence with the
+    trace ID; the log gets the traceback under the same ID (Settings -> System lists the newest)."""
+    logging.getLogger("app.errors").error("unexpected error: %s", type(exc).__name__, exc_info=exc)
+    code = f" If it keeps happening, tell your admin the code {trace}." if trace and trace != "-" else ""
+    return JSONResponse(
+        {"detail": f"Something went wrong on the server. Try again.{code}", "trace_id": trace},
+        status_code=500,
+    )
 
 
 def register_error_handlers(app: FastAPI) -> None:

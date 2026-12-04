@@ -4,6 +4,8 @@ import { LogOut } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { visibleNav } from "../components/shell";
 import { useToast } from "../components/toasts";
+import { EmailField, emailOk } from "../components/email";
+import { CurrentPasswordField, NewPasswordFields } from "../components/password";
 import { Button, ErrorNote, Field, Input, PageHeader, Spinner } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -16,13 +18,15 @@ interface TokenResponse {
   access_token: string;
 }
 
-/** Current + new password. On success this device keeps working; every other device is signed out. */
+/** Current + new password. On success this device keeps working; every other device is signed out.
+ * Week 13: the new password follows the server's rules (15+ characters, not your name ...), with a
+ * strength meter, Show/Hide and a confirm box; you get an email saying it changed. */
 function PasswordForm({ submitLabel, onDone }: { submitLabel: string; onDone: () => void }) {
-  const { replaceToken } = useAuth();
+  const { me, replaceToken } = useAuth();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [repeat, setRepeat] = useState("");
-  const [mismatch, setMismatch] = useState(false);
+  const [valid, setValid] = useState(false);
   const change = useMutation({
     mutationFn: () => api<TokenResponse>("/api/auth/password", { method: "POST", json: { current_password: current, new_password: next } }),
     onSuccess: async (r) => {
@@ -32,26 +36,194 @@ function PasswordForm({ submitLabel, onDone }: { submitLabel: string; onDone: ()
   });
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    setMismatch(next !== repeat);
-    if (next === repeat) change.mutate();
+    if (valid) change.mutate();
   };
   return (
-    <form onSubmit={submit} className="flex max-w-sm flex-col gap-4">
-      <Field label="Current password" htmlFor="pw-current" hint="The temporary one, if an admin gave it to you.">
-        <Input id="pw-current" type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
-      </Field>
-      <Field label="New password" htmlFor="pw-new" hint="At least 8 characters. A short sentence is easy to remember.">
-        <Input id="pw-new" type="password" autoComplete="new-password" required minLength={8} value={next} onChange={(e) => setNext(e.target.value)} />
-      </Field>
-      <Field label="New password again" htmlFor="pw-repeat">
-        <Input id="pw-repeat" type="password" autoComplete="new-password" required value={repeat} onChange={(e) => setRepeat(e.target.value)} />
-      </Field>
-      {mismatch && <ErrorNote error={new Error("The two new passwords are not the same.")} />}
+    <form onSubmit={submit} className="flex max-w-sm flex-col gap-4" noValidate>
+      <CurrentPasswordField id="pw-current" label="Current password" value={current} onChange={setCurrent} />
+      <NewPasswordFields
+        value={next}
+        onChange={setNext}
+        confirm={repeat}
+        onConfirm={setRepeat}
+        context={{ email: me?.email, name: me?.name, business: me?.business_name }}
+        onValid={setValid}
+      />
       {change.isError && <ErrorNote error={change.error} />}
-      <Button type="submit" tone="primary" busy={change.isPending} className="h-10">
+      <Button type="submit" tone="primary" busy={change.isPending} className="h-10" disabled={!valid || !current}>
         {submitLabel}
       </Button>
     </form>
+  );
+}
+
+/** Your name, and your email: changing it needs your password and a code from both addresses
+ * (Week 13, OWASP without a second factor). An address never confirmed can be confirmed by code. */
+function YourDetails() {
+  const { me, refreshMe, replaceToken } = useAuth();
+  const toast = useToast();
+  const [name, setName] = useState(me?.name ?? "");
+  const [changing, setChanging] = useState(false);
+  const [newEmail, setNewEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [codeNew, setCodeNew] = useState("");
+  const [codeOld, setCodeOld] = useState("");
+  const [verifyCode, setVerifyCode] = useState("");
+  const [verifySent, setVerifySent] = useState(false);
+  useEffect(() => setName(me?.name ?? ""), [me?.name]);
+
+  const saveName = useMutation({
+    mutationFn: () => api("/api/auth/me", { method: "PATCH", json: { name } }),
+    onSuccess: async () => {
+      await refreshMe();
+      toast.show("Name saved.");
+    },
+  });
+  const start = useMutation({
+    mutationFn: () => api<{ message: string }>("/api/auth/email", { method: "POST", json: { new_email: newEmail, current_password: password } }),
+    onSuccess: async (r) => {
+      setPassword("");
+      await refreshMe();
+      toast.show(r.message);
+    },
+  });
+  const confirm = useMutation({
+    mutationFn: () => api<TokenResponse>("/api/auth/email/confirm", { method: "POST", json: { code_new: codeNew, code_old: codeOld } }),
+    onSuccess: async (r) => {
+      await replaceToken(r.access_token);
+      setChanging(false);
+      setCodeNew("");
+      setCodeOld("");
+      setNewEmail("");
+      toast.show("Email changed.");
+    },
+  });
+  const sendVerify = useMutation({
+    mutationFn: () => api<{ message: string }>("/api/auth/email/verify", { method: "POST" }),
+    onSuccess: (r) => {
+      setVerifySent(true);
+      toast.show(r.message);
+    },
+  });
+  const verify = useMutation({
+    mutationFn: () => api("/api/auth/email/verify/confirm", { method: "POST", json: { code: verifyCode } }),
+    onSuccess: async () => {
+      await refreshMe();
+      toast.show("Email confirmed.");
+    },
+  });
+  if (!me) return null;
+  const codeInput = (id: string, value: string, set: (v: string) => void, label: string) => (
+    <Field label={label} htmlFor={id} required>
+      <Input
+        id={id}
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        maxLength={9}
+        className="w-40 font-mono tracking-[0.3em]"
+        value={value}
+        onChange={(e) => set(e.target.value)}
+      />
+    </Field>
+  );
+  return (
+    <section className="border-b border-rule px-5 py-8 md:px-8">
+      <h2 className="text-[19px] font-semibold">Your details</h2>
+      <form
+        className="mt-5 flex max-w-sm flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          saveName.mutate();
+        }}
+      >
+        <Field label="Name" htmlFor="my-name" hint="Shown to your team and in the audit log.">
+          <Input id="my-name" autoComplete="name" maxLength={255} value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        {saveName.isError && <ErrorNote error={saveName.error} />}
+        <Button type="submit" busy={saveName.isPending} disabled={!name.trim() || name.trim() === me.name} className="self-start">
+          Save name
+        </Button>
+      </form>
+
+      <div className="mt-8 max-w-sm">
+        <p className="text-sm font-medium">Email</p>
+        <p className="mt-1 flex flex-wrap items-center gap-2 text-[15px]">
+          {me.email}
+          {me.email_verified ? (
+            <span className="rounded bg-cold/10 px-1.5 py-0.5 text-xs text-ink-2">Confirmed</span>
+          ) : (
+            <span className="rounded bg-warm/15 px-1.5 py-0.5 text-xs text-ink-2">Not confirmed yet</span>
+          )}
+        </p>
+        <p className="mt-1 text-xs text-ink-3">You sign in with it; reset codes and security notices go to it.</p>
+
+        {!me.email_verified ? (
+          <div className="mt-4 flex flex-col gap-3 rounded-md border border-rule p-4">
+            <p className="text-sm text-ink-2">Confirm that this address reaches you, so you can reset your password if you forget it.</p>
+            {verifySent ? (
+              <>
+                {codeInput("verify-code", verifyCode, setVerifyCode, "Code from the email")}
+                {verify.isError && <ErrorNote error={verify.error} />}
+                <Button tone="primary" busy={verify.isPending} disabled={verifyCode.replace(/\D/g, "").length !== 6} onClick={() => verify.mutate()} className="self-start">
+                  Confirm
+                </Button>
+              </>
+            ) : null}
+            {sendVerify.isError && <ErrorNote error={sendVerify.error} />}
+            <Button busy={sendVerify.isPending} onClick={() => sendVerify.mutate()} className="self-start">
+              {verifySent ? "Send another code" : "Send me a code"}
+            </Button>
+          </div>
+        ) : null}
+
+        {!changing && !me.pending_email ? (
+          <Button className="mt-4" onClick={() => setChanging(true)}>
+            Change email
+          </Button>
+        ) : null}
+        {changing && !me.pending_email ? (
+          <form
+            className="mt-4 flex flex-col gap-3 rounded-md border border-rule p-4"
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              start.mutate();
+            }}
+          >
+            <EmailField id="new-email" label="New email" value={newEmail} onChange={setNewEmail} />
+            <CurrentPasswordField id="email-password" label="Your password" value={password} onChange={setPassword} />
+            {start.isError && <ErrorNote error={start.error} />}
+            <div className="flex gap-2">
+              <Button type="submit" tone="primary" busy={start.isPending} disabled={!emailOk(newEmail) || !password}>
+                Send the codes
+              </Button>
+              <Button type="button" tone="ghost" onClick={() => setChanging(false)}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        ) : null}
+        {me.pending_email ? (
+          <form
+            className="mt-4 flex flex-col gap-3 rounded-md border border-rule p-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              confirm.mutate();
+            }}
+          >
+            <p className="text-sm text-ink-2">
+              To change to <b>{me.pending_email}</b>, enter the code sent to that address and the one sent to <b>{me.email}</b>.
+            </p>
+            {codeInput("code-new", codeNew, setCodeNew, `Code sent to ${me.pending_email}`)}
+            {codeInput("code-old", codeOld, setCodeOld, `Code sent to ${me.email}`)}
+            {confirm.isError && <ErrorNote error={confirm.error} />}
+            <Button type="submit" tone="primary" busy={confirm.isPending} className="self-start">
+              Change my email
+            </Button>
+          </form>
+        ) : null}
+      </div>
+    </section>
   );
 }
 
@@ -121,8 +293,9 @@ export function Account() {
           <dt className="text-ink-3">Last sign-in</dt>
           <dd>{me?.last_login_at ? dateTime(me.last_login_at) : "-"}</dd>
         </dl>
-        <p className="mt-3 max-w-prose text-xs text-ink-3">An admin can change your name or role on the Team page.</p>
+        <p className="mt-3 max-w-prose text-xs text-ink-3">An admin can change your role on the Team page.</p>
       </section>
+      <YourDetails />
       <MyAlerts />
       <section className="px-5 py-8 md:px-8">
         <h2 className="text-[19px] font-semibold">Change password</h2>

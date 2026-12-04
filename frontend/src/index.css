@@ -12,13 +12,18 @@
   --sheet-2: #f4f6f8; /* quiet fills: hovered rows, inbound bubbles */
   --ink: #18303f; /* text, primary buttons */
   --ink-2: #4d6271; /* secondary text */
-  --ink-3: #7a8b97; /* tertiary text, placeholders */
+  --ink-3: #586c7a; /* tertiary text, placeholders: 4.6:1 or more on every background (WCAG AA, Week 13) */
   --rule: #cbd3da;
   --cold: #6e93b3;
   --warm: #e2a72e;
   --hot: #cf3b22;
   --ok: #1e7a4f;
   --danger: #b4291a;
+  /* Week 13: the temperature colours as small text: 4.5:1 or more on every background (WCAG AA) */
+  --hot-text: #b0301b;
+  --warm-text: #8a5d00;
+  --cold-text: #3d6688;
+  --ok-text: #1a6b45;
   --wa: #1e8a5a;
   --ig: #b0367a;
   --fb: #2e6bd6;
@@ -34,13 +39,17 @@
     --sheet-2: #1d2c36;
     --ink: #e3eaef;
     --ink-2: #a9b8c3;
-    --ink-3: #7d8e99;
+    --ink-3: #97a7b2; /* 4.6:1 or more on every dark background (Week 13) */
     --rule: #2b3b46;
     --cold: #7fa6c8;
     --warm: #ebb543;
     --hot: #e5553b;
     --ok: #46b383;
     --danger: #ef6a55;
+    --hot-text: #f2836d;
+    --warm-text: #ebb543;
+    --cold-text: #7fa6c8;
+    --ok-text: #46b383;
     --wa: #3fb37f;
     --ig: #d4589c;
     --fb: #5b8ff0;
@@ -64,6 +73,10 @@
   --color-hot: var(--hot);
   --color-ok: var(--ok);
   --color-danger: var(--danger);
+  --color-hot-text: var(--hot-text);
+  --color-warm-text: var(--warm-text);
+  --color-cold-text: var(--cold-text);
+  --color-ok-text: var(--ok-text);
   --color-wa: var(--wa);
   --color-ig: var(--ig);
   --color-fb: var(--fb);

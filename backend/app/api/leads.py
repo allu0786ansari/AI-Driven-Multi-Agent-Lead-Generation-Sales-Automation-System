@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -534,6 +535,26 @@ def erase(lead_id: str, me: CurrentPrincipal, db: Annotated[Session, Depends(get
     AuditService(db, me).record(AuditAction.LEAD_ERASED, target_type="lead", target_id=lead.lead_id)
     db.commit()
     return EraseOut(erased_at=lead.erased_at, **vars(result))
+
+
+@router.get("/leads/{lead_id}/export", dependencies=[allow(Permission.LEADS_ERASE)])
+def export_customer_data(
+    lead_id: str, me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]
+) -> Response:
+    """Everything held about this customer, as a JSON file (Week 13, D-074): for a customer who asks
+    for a copy of their data (DPDP Act right of access). Admins only; audited."""
+    from app.privacy import customer_copy
+
+    lead = _get_lead(db, me, lead_id)
+    data = customer_copy(db, lead)
+    AuditService(db, me).record(AuditAction.LEAD_EXPORTED, target_type="lead", target_id=lead.lead_id)
+    db.commit()
+    name = f"customer-data-{lead.lead_id[:8]}.json"
+    return Response(
+        json.dumps(data, ensure_ascii=False, indent=2),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
 
 
 class FeedbackIn(BaseModel):

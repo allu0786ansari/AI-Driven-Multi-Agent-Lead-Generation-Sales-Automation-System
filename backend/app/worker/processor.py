@@ -28,6 +28,7 @@ from app.db.enums import EventStatus
 from app.db.models import InboundEvent
 from app.db.session import session_scope
 from app.logging_config import trace_id_var
+from app.mail.outbox import deliver_queued
 from app.messaging.outbox import deliver_pending
 from app.meta_feedback import deliver_meta_events
 from app.nurture.agent import run_nurture
@@ -208,7 +209,9 @@ def run_once() -> dict[str, int]:
     counts = process_pending(after_each=send_now)
     send_now()
     feedback = deliver_meta_events()
+    mails = deliver_queued()  # Week 13: invitations, reset codes, notices
     return {
+        **{f"email_{k}": v for k, v in mails.items()},
         **{f"meta_{k}": v for k, v in feedback.items() if k != "skipped"},
         **{f"event_{k}": v for k, v in counts.items()},
         **{f"message_{k}": v for k, v in sent.items()},

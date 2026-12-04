@@ -1,12 +1,15 @@
 # Lead desk: a guide for salespeople
 
-Two pages, everything you need for the day. Your admin gives you the web address and a temporary
-password.
+Two pages, everything you need for the day. Your admin adds you, and you get an email:
+**"You're invited to Lead desk"**. (If email is not set up yet, the admin gives you a temporary
+password instead.)
 
 ## First time (5 minutes)
 
-1. Open the address and sign in. Choose your own password (not one you use elsewhere; a few
-   unrelated words work well).
+1. Open the link in the invitation (it works once, for 3 days) and choose your password:
+   **at least 15 characters**, not one you use elsewhere. A short phrase of a few unrelated words
+   is easiest ("blue kettle market monsoon"). The bar under it says how strong it is.
+   With a temporary password instead: sign in with it, then choose your own.
 2. **On your phone:**
    - **Android (Chrome):** open the address, then menu -> **Install app** (or Add to Home
      screen).
@@ -56,6 +59,18 @@ You earn points by fixed rules nobody can change by hand (they are listed on My 
 - extra when it was your own customer.
 
 Every point has a line on your statement saying why.
+
+## Your account
+
+- **Forgot your password?** On the sign-in page, **Forgot password?** -> your email. A 6-digit
+  code arrives by email; type it on the next page with a new password. The code works for 15
+  minutes. You are signed out everywhere and then sign in with the new password.
+- **Signed out on its own?** Sessions last 12 hours, and end when the password or email changes.
+  Sign in again; you come back to the same page.
+- **You page:** change your name, your password, or your email (it needs your password and a code
+  sent to both the old and the new address).
+- **An email you didn't expect** ("your password was changed", "a code to reset your password"):
+  tell your admin at once.
 
 ## Good habits
 

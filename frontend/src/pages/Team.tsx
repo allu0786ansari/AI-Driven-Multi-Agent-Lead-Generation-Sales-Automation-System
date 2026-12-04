@@ -2,8 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Check, Copy, KeyRound, Plus, UserRound } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { EmailField, emailOk } from "../components/email";
 import { useToast } from "../components/toasts";
-import { Button, Empty, ErrorNote, Field, Input, PageHeader, Select, Spinner } from "../components/ui";
+import { Button, Empty, ErrorNote, Field, Input, PageHeader, ScrollX, Select, Spinner } from "../components/ui";
 import { api } from "../lib/api";
 import { clockTime, dateTime, shortTime } from "../lib/format";
 
@@ -27,11 +28,34 @@ export interface Member {
   locked_until?: string | null;
   failed_sign_ins?: number;
   alert_channels?: string[];
+  // Week 13
+  invited?: boolean; // no password yet: waiting for them to accept the email invitation
+  invite_expires_at?: string | null;
+  email_verified?: boolean;
 }
 
 interface Credentials {
   member: Member;
-  temporary_password: string;
+  temporary_password: string | null;
+  invited?: boolean;
+  emailed?: boolean;
+}
+
+interface EmailOptions {
+  can_email: boolean;
+  live: boolean;
+  test_mailbox: boolean;
+}
+
+/** Whether invitations and reset codes can reach people (Week 13). */
+function useEmailOptions() {
+  return useQuery({ queryKey: ["team-email"], queryFn: () => api<EmailOptions>("/api/team/email"), staleTime: 60_000 });
+}
+
+function inviteText(m: Member): string {
+  if (!m.invite_expires_at) return "Invitation expired - send it again";
+  const hours = Math.round((new Date(m.invite_expires_at).getTime() - Date.now()) / 3600_000);
+  return hours >= 24 ? `Invited · link works ${Math.round(hours / 24)} more day${hours >= 36 ? "s" : ""}` : `Invited · link works ${Math.max(hours, 1)} more hour${hours > 1 ? "s" : ""}`;
 }
 
 export const ROLE_HELP: Record<Role, string> = {
@@ -57,7 +81,7 @@ function LimitEditor({ m }: { m: Member }) {
   });
   if (!editing) {
     return (
-      <button type="button" className="text-left text-xs text-ink-3 hover:text-ink" onClick={() => setEditing(true)}>
+      <button type="button" className="inline-flex min-h-6 items-center text-left text-xs text-ink-3 hover:text-ink" onClick={() => setEditing(true)}>
         {m.open_leads} open · limit {m.max_open_leads ?? "default"} <span className="underline">change</span>
       </button>
     );
@@ -81,15 +105,32 @@ function LimitEditor({ m }: { m: Member }) {
 /** The temporary password, shown once, with a copy button. */
 function NewPassword({ creds, onClose }: { creds: Credentials; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
+  const who = creds.member.name || creds.member.email;
+  if (!creds.temporary_password) {
+    // Week 13: nothing secret passes through the admin - an email is on its way
+    return (
+      <div role="status" className="mx-5 mt-5 max-w-xl rounded-md border border-ok/40 bg-ok/5 p-4 md:mx-8">
+        <p className="font-semibold">{creds.invited ? `Invitation sent to ${creds.member.email}` : `Reset code sent to ${creds.member.email}`}</p>
+        <p className="mt-2 text-sm text-ink-2">
+          {creds.invited
+            ? `${who} gets an email with a link to choose their own password. The link works once, for 72 hours; you can send it again from this page.`
+            : `${who} gets a 6-digit code by email (valid 15 minutes) and chooses a new password on the sign-in page under "Forgot your password?".`}
+        </p>
+        <Button className="mt-3" onClick={onClose}>
+          Done
+        </Button>
+      </div>
+    );
+  }
+  const temporary = creds.temporary_password;
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(creds.temporary_password);
+      await navigator.clipboard.writeText(temporary);
       setCopied(true);
     } catch {
       /* clipboard blocked: the password is on screen to copy by hand */
     }
   };
-  const who = creds.member.name || creds.member.email;
   return (
     <div role="status" className="mx-5 mt-5 max-w-xl rounded-md border border-ok/40 bg-ok/5 p-4 md:mx-8">
       <p className="font-semibold">Give these to {who}</p>
@@ -120,8 +161,12 @@ function AddPerson({ onAdded, onCancel }: { onAdded: (c: Credentials) => void; o
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [role, setRole] = useState<Role>("salesperson");
+  const options = useEmailOptions();
+  const canEmail = options.data?.can_email ?? false;
+  const [method, setMethod] = useState<"invite" | "password" | null>(null);
+  const chosen = method ?? (canEmail ? "invite" : "password");
   const add = useMutation({
-    mutationFn: () => api<Credentials>("/api/team", { method: "POST", json: { email, name, role } }),
+    mutationFn: () => api<Credentials>("/api/team", { method: "POST", json: { email, name, role, method: chosen } }),
     onSuccess: onAdded,
   });
   const submit = (e: FormEvent) => {
@@ -134,9 +179,7 @@ function AddPerson({ onAdded, onCancel }: { onAdded: (c: Credentials) => void; o
         <Field label="Name" htmlFor="m-name">
           <Input id="m-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ravi Kumar" />
         </Field>
-        <Field label="Email" htmlFor="m-email" hint="They sign in with this.">
-          <Input id="m-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ravi@yourshop.in" />
-        </Field>
+        <EmailField id="m-email" value={email} onChange={setEmail} autoComplete="off" />
       </div>
       <Field label="Role" htmlFor="m-role" hint={ROLE_HELP[role]}>
         <Select id="m-role" value={role} onChange={(e) => setRole(e.target.value as Role)} className="w-48">
@@ -144,10 +187,26 @@ function AddPerson({ onAdded, onCancel }: { onAdded: (c: Credentials) => void; o
           <option value="admin">Admin</option>
         </Select>
       </Field>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 text-sm font-medium">How they get in</legend>
+        <label className={`flex items-start gap-2 text-sm ${canEmail ? "" : "text-ink-3"}`}>
+          <input type="radio" name="m-method" className="mt-1" checked={chosen === "invite"} disabled={!canEmail} onChange={() => setMethod("invite")} />
+          <span>
+            Send an invitation email <span className="text-ink-3">- they choose their own password from a link (recommended)</span>
+            {!canEmail && options.data ? <span className="block text-xs">Email is not set up on the server yet (SMTP_HOST).</span> : null}
+          </span>
+        </label>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="radio" name="m-method" className="mt-1" checked={chosen === "password"} onChange={() => setMethod("password")} />
+          <span>
+            Make a temporary password <span className="text-ink-3">- you give it to them; they change it at first sign-in</span>
+          </span>
+        </label>
+      </fieldset>
       {add.isError && <ErrorNote error={add.error} />}
       <div className="flex gap-2">
-        <Button type="submit" tone="primary" busy={add.isPending}>
-          Add and make a password
+        <Button type="submit" tone="primary" busy={add.isPending} disabled={!emailOk(email)}>
+          {chosen === "invite" ? "Add and send invitation" : "Add and make a password"}
         </Button>
         <Button tone="ghost" onClick={onCancel}>
           Cancel
@@ -176,7 +235,8 @@ function MemberRow({ m, onCredentials }: { m: Member; onCredentials: (c: Credent
     onError: fail,
   });
   const reset = useMutation({
-    mutationFn: () => api<Credentials>(`/api/team/${m.user_id}/reset-password`, { method: "POST" }),
+    mutationFn: (method: "email" | "password") =>
+      api<Credentials>(`/api/team/${m.user_id}/reset-password`, { method: "POST", json: { method } }),
     onSuccess: (c) => {
       done();
       onCredentials(c);
@@ -184,6 +244,34 @@ function MemberRow({ m, onCredentials }: { m: Member; onCredentials: (c: Credent
     onError: fail,
   });
   const who = m.name || m.email;
+  const canEmail = useEmailOptions().data?.can_email ?? false;
+  const resend = useMutation({
+    mutationFn: () => api<Member>(`/api/team/${m.user_id}/invite`, { method: "POST" }),
+    onSuccess: () => {
+      done();
+      toast.show(`Invitation sent to ${m.email} again. The old link no longer works.`);
+    },
+    onError: fail,
+  });
+  const cancel = useMutation({
+    mutationFn: () => api<Member>(`/api/team/${m.user_id}/invite`, { method: "DELETE" }),
+    onSuccess: () => {
+      done();
+      toast.show(`${who}'s invitation link no longer works.`);
+    },
+    onError: fail,
+  });
+  const [editingEmail, setEditingEmail] = useState(false);
+  const [newEmail, setNewEmail] = useState(m.email);
+  const changeEmail = useMutation({
+    mutationFn: () => api<Member>(`/api/team/${m.user_id}`, { method: "PATCH", json: { email: newEmail } }),
+    onSuccess: (u) => {
+      done();
+      setEditingEmail(false);
+      toast.show(`${u.name || u.email} now signs in with ${u.email}. Both addresses were told.`);
+    },
+    onError: fail,
+  });
   const unlock = useMutation({
     mutationFn: () => api<Member>(`/api/team/${m.user_id}/unlock`, { method: "POST" }),
     onSuccess: () => {
@@ -207,8 +295,35 @@ function MemberRow({ m, onCredentials }: { m: Member; onCredentials: (c: Credent
           {who}
           {m.is_you && <span className="rounded bg-sheet-2 px-1.5 text-xs font-medium text-ink-2">You</span>}
         </div>
-        {m.name && <div className="text-xs text-ink-3">{m.email}</div>}
-        <Link to={`/audit?target_id=${m.user_id}`} className="text-xs text-ink-3 underline hover:text-ink">
+        {editingEmail ? (
+          <form
+            className="mt-1 flex max-w-xs flex-col gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              changeEmail.mutate();
+            }}
+          >
+            <EmailField id={`email-${m.user_id}`} label={`New email for ${who}`} value={newEmail} onChange={setNewEmail} autoComplete="off" />
+            <div className="flex gap-2">
+              <Button type="submit" className="h-7 px-2 text-xs" busy={changeEmail.isPending} disabled={!emailOk(newEmail) || newEmail.trim().toLowerCase() === m.email}>
+                Save
+              </Button>
+              <Button tone="ghost" className="h-7 px-2 text-xs" onClick={() => setEditingEmail(false)}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <div className="text-xs text-ink-3">
+            {m.name ? m.email : null}
+            {!m.is_you && m.is_active ? (
+              <button type="button" className="ml-1 inline-flex min-h-6 items-center underline hover:text-ink" onClick={() => setEditingEmail(true)} aria-label={`Change the email of ${who}`}>
+                change
+              </button>
+            ) : null}
+          </div>
+        )}
+        <Link to={`/audit?target_id=${m.user_id}`} className="inline-flex min-h-6 items-center text-xs text-ink-3 underline hover:text-ink">
           History
         </Link>
         {m.role === "salesperson" && m.is_active && <LimitEditor m={m} />}
@@ -217,7 +332,7 @@ function MemberRow({ m, onCredentials }: { m: Member; onCredentials: (c: Credent
             Link code <span className="tabular font-medium text-ink-2">{m.referral_code}</span>{" "}
             <button
               type="button"
-              className="underline hover:text-ink"
+              className="inline-flex min-h-6 items-center underline hover:text-ink"
               onClick={() =>
                 window.confirm(`Give ${who} a new link code? Their old link and QR code stop bringing them leads.`) && rotate.mutate()
               }
@@ -244,12 +359,24 @@ function MemberRow({ m, onCredentials }: { m: Member; onCredentials: (c: Credent
         )}
       </td>
       <td className="px-3 py-3 text-sm">
-        {!m.is_active ? "Deactivated" : m.must_change_password ? "Has not chosen a password yet" : "Active"}
+        {!m.is_active ? "Deactivated" : m.invited ? inviteText(m) : m.must_change_password ? "Has not chosen a password yet" : "Active"}
+        {m.invited && m.is_active ? (
+          <div className="mt-1 flex gap-3 text-xs">
+            <button type="button" className="inline-flex min-h-6 items-center underline hover:text-ink" disabled={resend.isPending} onClick={() => resend.mutate()}>
+              Send again
+            </button>
+            {m.invite_expires_at ? (
+              <button type="button" className="inline-flex min-h-6 items-center underline hover:text-ink" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+                Cancel invitation
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         <div className="text-xs text-ink-3">{m.last_login_at ? `Last sign-in ${shortTime(m.last_login_at)}` : "Never signed in"}</div>
         {m.locked_until ? (
           <div className="mt-1 text-xs font-medium text-danger">
             Locked until {new Date(m.locked_until).getTime() - Date.now() > 12 * 3600_000 ? dateTime(m.locked_until) : clockTime(m.locked_until)} after {m.failed_sign_ins} wrong passwords{" "}
-            <button type="button" className="underline hover:text-ink" disabled={unlock.isPending} onClick={() => unlock.mutate()}>
+            <button type="button" className="inline-flex min-h-6 items-center underline hover:text-ink" disabled={unlock.isPending} onClick={() => unlock.mutate()}>
               Unlock
             </button>
           </div>
@@ -260,13 +387,23 @@ function MemberRow({ m, onCredentials }: { m: Member; onCredentials: (c: Credent
       <td className="px-3 py-3">
         {!m.is_you && (
           <div className="flex flex-wrap justify-end gap-2">
-            {m.is_active && (
+            {m.is_active && !m.invited && canEmail && (
               <Button
                 icon={<KeyRound className="size-4" aria-hidden />}
-                busy={reset.isPending}
-                onClick={() => window.confirm(`Make a new temporary password for ${who}? Their current password stops working.`) && reset.mutate()}
+                busy={reset.isPending && reset.variables === "email"}
+                onClick={() => reset.mutate("email")}
               >
-                Reset password
+                Email a reset code
+              </Button>
+            )}
+            {m.is_active && !m.invited && (
+              <Button
+                tone={canEmail ? "quiet" : undefined}
+                icon={canEmail ? undefined : <KeyRound className="size-4" aria-hidden />}
+                busy={reset.isPending && reset.variables === "password"}
+                onClick={() => window.confirm(`Make a new temporary password for ${who}? Their current password stops working.`) && reset.mutate("password")}
+              >
+                {canEmail ? "Temporary password" : "Reset password"}
               </Button>
             )}
             <Button
@@ -331,7 +468,7 @@ export function Team() {
       ) : team.data.length === 0 ? (
         <Empty title="No one yet" />
       ) : (
-        <div className="mt-4 overflow-x-auto px-2 md:px-5">
+        <ScrollX label="The team" className="mt-4 px-2 md:px-5">
           <table className="w-full min-w-[40rem] text-left text-sm">
             <thead className="text-ink-3">
               <tr className="border-b border-rule">
@@ -347,7 +484,7 @@ export function Team() {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollX>
       )}
       <section className="mt-6 max-w-2xl px-5 pb-10 md:px-8">
         <h2 className="flex items-center gap-2 text-sm font-semibold">

@@ -1678,3 +1678,210 @@ baseline". Until now there was nowhere to put the baseline.
 
 **Docs updated:** Setup_Command.md (steps 0 and 2, macOS/Linux, troubleshooting); README; the
 requirements file headers; RUNLOG.
+
+---
+
+## D-070 - 2026-12-07 - Week 13 - One email rule; account emails through a queue; a test mailbox
+
+**Decision:**
+- **One rule for email addresses,** `app/domain/email.py`, mirrored in the dashboard's
+  `src/lib/email.ts`:
+  - RFC 5321 limits: 64 characters before @, 254 in all;
+  - dot-atom local parts only;
+  - a domain with at least two labels and an alphabetic top-level part;
+  - international domains, checked in their IDNA form;
+  - no IP addresses or quoted local parts;
+  - stored trimmed, NFC and lower case;
+  - typo hints for 17 common domains (Damerau-Levenshtein distance up to 2).
+
+  Used for: adding people, the first account, admins correcting an email, changing your own,
+  forgot password, the privacy contact, and the EMAIL_FROM check.
+- **Account emails go through a queue.** Invitations, codes and notices are queued in
+  `outbound_emails` inside the request's transaction, and the worker sends them:
+  - by SMTP, text plus HTML, `Auto-Submitted: auto-generated`, ASCII envelope for international
+    domains;
+  - retries after 1, 5, 15 and 60 minutes, then "failed".
+- **Removed after sending:** the bodies of emails holding a link or a code.
+- **Independent of alerts:** account emails go whenever `SMTP_HOST` is set, whatever
+  `ALERTS_MODE` says. People must be able to reset a password even while alerts are still in
+  test mode.
+- **Without SMTP:** emails are kept as "logged" for a day, for the **test mailbox** (`/mailbox`).
+  - It is on by default outside production, and only there.
+  - TEST_MAILBOX=true in production refuses to start, and it is never on with live Meta.
+  - It is open without signing in, because the person reading a reset code is signed out.
+
+**Why:**
+- Sending inside the request would make "forgot password" answer faster for unknown emails
+  (account enumeration by timing) and make the request wait for the mail server.
+- The test mailbox lets testers (Setup_Command.md) and the browser tests use the real flows without
+  an email account.
+
+**Docs updated:** spec Rev 15 Sections 1, 3.2 and 4.23, proposal Rev 14, deployment.md, Setup_Command.md.
+
+---
+
+## D-071 - 2026-12-07 - Week 13 - Passwords: NIST SP 800-63B-4 (2025)
+
+**Decision:**
+- **The rules:**
+  - new passwords need **at least 15 characters**;
+  - up to 128;
+  - each Unicode character counts as one, after NFC normalization;
+  - no composition rules and no forced changes;
+  - refused: the ~47,000 breached and common passwords, runs and repeats ("123456...",
+    "aaaa..."), and the person's own email, name or business name (or mostly that word);
+  - every refusal says why.
+- **Existing passwords keep working.** The rules apply when a password is next set.
+- **Hashing:** `v2:` + bcrypt (cost 12) over base64(SHA-256(NFC(password))).
+  - Plain bcrypt reads only 72 bytes, which cuts a long Hindi passphrase. Pre-hashing keeps every
+    character.
+  - Old plain-bcrypt hashes still verify and are rehashed at the next successful sign-in.
+  - There is deliberately no pepper: rotating JWT_SECRET (security_review.md) must not invalidate
+    every password.
+- **Temporary passwords:** 16 characters (19 with the dashes).
+- **In the dashboard:**
+  - Show/Hide, a Caps Lock warning and a confirm box;
+  - the server's own rules while typing (`POST /api/auth/password-check`, rate-limited, nothing
+    stored);
+  - a strength meter: zxcvbn-ts, as the OWASP Authentication cheat sheet suggests.
+- **The meter's download is kept small.** zxcvbn-ts loads only on the password pages, with the
+  keyboard patterns, common English words and first names. Leaving out the surname, Wikipedia and
+  breached-password lists keeps it at ~250 kB gzipped instead of ~850 kB; the server already
+  enforces the breached list.
+
+**Why:** NIST SP 800-63B-4 (final, 2025) requires 15 characters for a password used without a
+second factor, and 8 with one. Lead desk has no second factor yet, so 15 it is. A short phrase makes
+it easy. Two-factor sign-in for admins is the recommended next step, and it can lower the minimum
+for those accounts.
+
+**Docs updated:** security_review.md V6, guide_salesperson.md, guide_admin.md, Setup_Command.md.
+
+---
+
+## D-072 - 2026-12-07 - Week 13 - Accounts by email: invitations, forgot password, change of email
+
+**Decision:**
+- **Adding a person sends an invitation by default.** It is an email with a link to choose their
+  own password.
+  - The link is a 256-bit token in the URL fragment (`/invite#...`), so it never reaches the
+    server with the page or a Referer header.
+  - The dashboard posts it in the body to `/api/auth/invite/check` and `/accept`.
+  - It works once, for 72 hours. "Send again" ends the old link; "Cancel invitation" ends it too.
+  - Until accepted, the account has no password and nothing signs in.
+
+  A temporary password stays as the explicit alternative, and the only one while email is not set
+  up.
+- **Forgot password,** following the OWASP Forgot Password cheat sheet:
+  - a 6-digit code, typed on the reset page with the email (the code is not in a link);
+  - valid 15 minutes, at most 5 wrong tries;
+  - the same answer for any email, with sending in the background;
+  - limits of 5 an hour per email (silently) and 10 an hour per address (429);
+  - not blocked by a sign-in lockout, and ends it;
+  - every session ends, the person is emailed, and they sign in normally.
+- **Admins** can email a reset code instead of reading out a password. An invited person gets the
+  invitation again instead.
+- **Changing your own email** needs your current password and a code from **both** the old and the
+  new address. That is OWASP's rule when there is no second factor. The old address is told
+  afterwards, and other sessions end.
+- **Admins can correct someone's email.** Both addresses are told, and the person's sessions end.
+- **Confirming an email:** accounts from before Week 13 can confirm theirs by code from the You
+  page. `users.email_verified_at` records when an address was proven.
+- **Notices:** "your password was changed" (any way it changes) and "your email was changed" (to
+  the old address). Neither contains a secret.
+- **Stored secrets:** only HMAC-SHA256 hashes, in `user_tokens`, keyed from JWT_SECRET. A new one
+  of the same purpose ends the older ones. Expired ones are pruned after 30 days.
+- **Audit:** every step is in the audit log in plain words (10 new actions).
+
+**Why:**
+- Reading a temporary password out to a salesperson puts a secret through the admin.
+- An admin-only reset (the Week 11 security review's gap) leaves someone who forgets their
+  password waiting.
+- Email is the channel every account already has.
+
+**Docs updated:** spec Rev 15 Section 3.2, guide_admin.md, guide_salesperson.md, security_review.md.
+
+---
+
+## D-073 - 2026-12-07 - Week 13 - Rate limits on every route; one answer for unexpected errors
+
+**Decision:**
+- **Rate limits on every route.** `RateLimitMiddleware` is pure ASGI, with an in-memory token
+  bucket.
+  - 600 requests a minute per signed-in session, or per address when signed out.
+  - 2,400 a minute per address for Meta's webhooks.
+  - `/api/health` and the dashboard's files are not limited.
+  - Over the limit: 429 with Retry-After. 0 switches a limit off.
+- **Account endpoints** have their own, much lower limits on top (`rate_limit_hits`, kept in the
+  database).
+- **Unexpected errors** answer 500 with one plain sentence and the trace ID. The traceback is logged
+  under that ID, and nothing internal reaches the browser. It is caught in the trace-ID middleware
+  so the ID is still known; a 413 from the body-size limit passes through untouched.
+- **The dashboard:**
+  - an error boundary (a crash shows a "Reload" screen, not a blank page);
+  - a 404 page;
+  - an offline banner;
+  - an ended session says so and returns to the page after signing in.
+
+**Why:**
+- The Week 11 review listed "rate limits on sign-in only" as a gap.
+- Uncaught errors answered plain-text "Internal Server Error", with no way to find the log line.
+  The first run of the catch-all found a real bug (an admin changing someone's email failed with
+  500), fixed the same day.
+- Memory is right for one server process (D-007). Several servers would need Redis.
+
+**Docs updated:** security_review.md V4 and V16, architecture.md.
+
+---
+
+## D-074 - 2026-12-07 - Week 13 - A privacy notice, and the customer's copy of their data
+
+**Decision:**
+- **A public privacy notice at `/privacy`** (`GET /api/privacy`), written from the business's
+  settings:
+  - whether follow-ups are on;
+  - the retention period;
+  - whether off-site backups or lead feedback to Meta are on;
+  - the privacy contact from **Settings → Privacy notice** (name, email, phone, address, extra
+    text).
+
+  It covers what is kept and why, who sees it, how long, the assistant, rights, grievances within
+  90 days, and the Data Protection Board of India. Its address is the privacy link Meta's lead
+  forms need. It is linked from the sign-in pages. The go-live checklist warns while there is no
+  contact.
+- **Download their data:** the lead page's admin-only button gives everything held about one
+  customer as JSON: the record, the messages, consent and history. It is audited.
+
+**Why:**
+- India's DPDP Act 2023 and its Rules (notified 13 November 2025; most duties from 13 May 2027)
+  require a notice in plain words, a way to exercise rights (including access), and grievance
+  handling.
+- Erasure (Week 5) and retention (Week 11) existed; the notice and the copy were missing.
+- The notice is a starting point written from what the system does. The business has it reviewed,
+  and keeps a breach plan (security_review.md).
+
+**Docs updated:** go_live.md (step 5), guide_admin.md, release_checklist.md, security_review.md V14.
+
+---
+
+## D-075 - 2026-12-07 - Week 13 - Every page at 8 screen sizes, and WCAG 2.2 AA, as tests
+
+**Decision:** `frontend/e2e/quality.spec.ts` checks every page, signed in and signed out:
+- **8 screen sizes**, from 320 px to 1920 px. The page must not scroll sideways, and no element may
+  stick out past the edge unless it is inside a scrolling box.
+- **axe-core** (`@axe-core/playwright`) with WCAG 2.0, 2.1 and 2.2 A and AA rules, at phone and
+  desktop size. There must be 0 violations.
+
+The first run found these, all fixed:
+- tertiary text at 3.0-3.5:1 contrast (`--ink-3` is now #586c7a, and #97a7b2 in dark mode: 4.6:1 or
+  more everywhere);
+- coloured labels (new `--hot-text`, `--warm-text`, `--cold-text` and `--ok-text` for small text);
+- touch targets under 24 px;
+- sideways-scrolling tables and the message list, which a keyboard couldn't reach (`ScrollX`
+  regions with `tabIndex=0`).
+
+Form errors show on the field (`aria-invalid`, `aria-describedby`).
+
+**Why:** "Check the pages at every display size" was asked for. A test keeps it true on every change,
+where a one-off look wouldn't.
+
+**Docs updated:** release_checklist.md, RUNLOG Week 13.

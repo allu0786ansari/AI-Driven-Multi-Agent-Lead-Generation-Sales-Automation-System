@@ -9,10 +9,11 @@ and handed to the right salesperson, with a full audit trail.**
 
 [![CI](https://github.com/allu0786ansari/AI-Driven-Multi-Agent-Lead-Generation-Sales-Automation-System/actions/workflows/ci.yml/badge.svg)](https://github.com/allu0786ansari/AI-Driven-Multi-Agent-Lead-Generation-Sales-Automation-System/actions/workflows/ci.yml)
 ![Version](https://img.shields.io/badge/version-0.12.0-1f3a5f)
-![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.13-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.11%E2%80%933.15-3776AB?logo=python&logoColor=white)
+![Platforms](https://img.shields.io/badge/tested%20on-Windows%20%7C%20Linux-555)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.143-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
-![Tests](https://img.shields.io/badge/tests-576%20%2B%2069%20%2B%2016%20e2e-2e7d32)
+![Tests](https://img.shields.io/badge/tests-577%20%2B%2069%20%2B%2016%20e2e-2e7d32)
 ![Security](https://img.shields.io/badge/OWASP%20ASVS%205.0-Level%201-5b2c83)
 
 [Quick start](#9-getting-started) · [Screenshots](#6-screenshots) · [Architecture](#4-system-architecture) ·
@@ -82,7 +83,7 @@ Two design principles run through the system:
   0 errors).
 - **Held-out evaluation:** with no language model at all, product answers were correct in 92.9% of
   cases and no reply contained a wrong price.
-- **Tests:** the system ships with 661 automated tests and is reviewed against OWASP ASVS 5.0
+- **Tests:** the system ships with 662 automated tests and is reviewed against OWASP ASVS 5.0
   Level 1.
 - **Deployment:** one command gives HTTPS, encrypted off-site backups, monitoring and self-rolling-back
   updates.
@@ -446,12 +447,12 @@ It reports the estimate per lead, per qualified lead and per sale. In the demo, 
 
 | Check | Result |
 |---|---|
-| Backend tests (pytest), on Python 3.11 and 3.13 | **576 passed** |
+| Backend tests (pytest): Linux on Python 3.11, 3.13 and 3.14; Windows on 3.13, 3.14 and 3.15 | **577 passed** |
 | Dashboard unit tests (Vitest) | **69 passed** |
 | End-to-end browser tests (Playwright, through the production container) | **16 passed** |
 | Deliberate rule-breaking (mutations) to prove the tests catch it | every one caught (20 in Week 9, 17 in Week 10, 16 in Week 12) |
 | Permission drill: every route × signed-out, salesperson and admin, and cross-business | no route open by accident |
-| CI on every push (6 jobs) | tests, lint, `pip-audit`, `npm audit`, Trivy image scan, a production deploy with a forced failed update that must roll back |
+| CI on every push (7 jobs) | tests, lint, `pip-audit`, `npm audit`, Trivy image scan, a production deploy with a forced failed update that must roll back, and `Setup_Command.md` run on a real Windows machine (Windows PowerShell 5.1) |
 
 ---
 
@@ -484,13 +485,13 @@ Act, 2023. The business remains responsible for its own legal review (retention 
 unzipping to a fully tested installation, on Windows, macOS, Linux or Docker. It runs in test mode,
 so it needs no Meta account and no AI model.
 
-The short version, for Windows PowerShell with Python 3.11-3.13 and Node.js 22.12+. On macOS or
+The short version, for Windows PowerShell with Python 3.11-3.15 and Node.js 22.12+. On macOS or
 Linux the differences are listed in that guide.
 
 ```powershell
 cd backend
 py -3.13 -m venv .venv; .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt -r requirements-dev.txt
+pip install -r requirements-dev.lock    # the exact tested versions, every platform
 Copy-Item .env.example .env          # then set JWT_SECRET (see Setup_Command.md, step 3)
 python -m alembic upgrade head
 python -m scripts.create_user --email owner@store.test --name Owner --business-name "Demo Store" --password sandbox-pass-123
@@ -543,7 +544,7 @@ pilot).
 
 | Layer | Technology |
 |---|---|
-| API and worker | Python 3.11-3.13, **FastAPI**, Pydantic 2, Uvicorn |
+| API and worker | Python 3.11-3.15, **FastAPI**, Pydantic 2, Uvicorn |
 | Data | **SQLAlchemy 2.1**, Alembic (12 migrations), SQLite in WAL mode; designed for a later move to PostgreSQL with pgvector |
 | AI | Provider-agnostic `LLMClient`; **Ollama** (default `llama3.1:8b` [8]), with a deterministic test client; hashing or `bge-m3` embeddings |
 | Messaging | Meta Graph API v25.0: WhatsApp Cloud API, Instagram Messaging, Messenger Platform, Lead Ads, Conversions API (lead stages back to Meta) |
@@ -581,7 +582,7 @@ pilot).
 │   ├── alembic/             12 migrations
 │   ├── scripts/             simulate, evaluate, load test, backup, go-live, create_user ...
 │   ├── data/                sample catalog, evaluation sets
-│   └── tests/               576 tests
+│   └── tests/               577 tests
 ├── frontend/                React dashboard (src/), Vitest unit tests, Playwright e2e/
 ├── deploy/                  Caddyfile, production compose, install.sh, update.py
 ├── docs/                    proposal, spec, architecture, decisions, run log, guides, screenshots

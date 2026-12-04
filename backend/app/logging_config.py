@@ -74,6 +74,22 @@ class PlainFormatter(logging.Formatter):
         return super().format(record)
 
 
+def utf8_output() -> None:
+    """Make stdout and stderr UTF-8, so log lines with emoji or Indian scripts are never lost.
+
+    On Windows, output that goes to a file or a pipe (not a console window) uses the old
+    code page (cp1252), which has no "🔥" or "मिक्सर": logging then prints "--- Logging
+    error ---" and drops the line. Characters that still cannot be written are escaped.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "").replace("_", "")
+        if encoding != "utf8" and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+            except (ValueError, OSError):  # already written to in a way that can't change; leave it
+                pass
+
+
 def configure_logging(level: str = "INFO", json_output: bool = True, log_file: str = "") -> None:
     """Log to stdout; also to `log_file` (rotated at 10 MB, 5 kept - Week 11) when given.
 
@@ -83,6 +99,8 @@ def configure_logging(level: str = "INFO", json_output: bool = True, log_file: s
     from pathlib import Path
 
     from app.ops.errors import RECENT_ERRORS
+
+    utf8_output()
 
     formatter: logging.Formatter = (
         JsonFormatter()

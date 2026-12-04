@@ -1636,3 +1636,45 @@ number of values.
 
 **Why:** the proposal's business success criteria (Section 9) are measured "against the Phase 0
 baseline". Until now there was nowhere to put the baseline.
+
+---
+
+## D-069 - 2026-12-04 - After Week 12 - Install the exact tested versions; Windows in CI
+
+**Decision:**
+- **New tester installs use a lock file.** `Setup_Command.md` installs `requirements-dev.lock`
+  instead of `requirements.txt` plus `requirements-dev.txt`.
+  - The lock holds the exact versions that were tested, for every platform (Windows, Linux,
+    macOS) and Python 3.11 and newer.
+  - Platform-only packages carry markers. `uvloop` is skipped on Windows.
+  - `requirements.lock` (the Docker image) became the same kind of universal lock, with the same
+    versions as before.
+  - Both are generated with `uv pip compile --universal`. CI fails if either is not exactly what
+    the requirements files resolve to.
+- **`requirements.txt` and `requirements-dev.txt` keep the allowed version ranges.**
+- **A new CI job, "windows,"** runs `Setup_Command.md` steps 2-9 on a real Windows machine, in
+  Windows PowerShell 5.1, on Python 3.13, 3.14 and 3.15. The Linux backend tests now also run on
+  Python 3.14.
+- **Supported Python:** 3.11 to 3.15. 3.13 is still the recommendation.
+- **Log output is UTF-8.** `configure_logging` switches stdout and stderr to UTF-8, with escapes
+  for anything that still can't be written.
+
+**Why:**
+- **The reported install failures.** The requirement files themselves resolve on every platform
+  and Python 3.11-3.15; this was checked with uv for Windows x64, x86 and ARM64, and with real pip
+  installs on Linux. The failures come from what is around them:
+  - a Python of 3.10 or older in the environment;
+  - packages installed outside `.venv` that clash with another project's;
+  - `requirements.lock` on Windows, where it demanded `uvloop`, which has no Windows build;
+  - version ranges picking up a release that was never tested.
+
+  A universal lock removes the last two causes. `Setup_Command.md` now checks `python --version`
+  and lists the exact pip messages for the first two.
+- **Windows had never been tested automatically,** though it is the business's platform. The
+  first Windows run found a real bug: on Windows, output that goes to a file or a pipe uses code
+  page 1252. Alert log lines containing emoji ("🔥 Hot lead", "🙋") then failed with "Logging
+  error" and were lost.
+- **Python 3.15.0 is out,** so it is what python.org offers first.
+
+**Docs updated:** Setup_Command.md (steps 0 and 2, macOS/Linux, troubleshooting); README; the
+requirements file headers; RUNLOG.

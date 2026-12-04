@@ -1,3 +1,4 @@
+# Test and lint tools, on top of requirements.txt. Exact tested versions: requirements-dev.lock.
 -r requirements.txt
 pytest>=9.1,<10.0
 ruff>=0.17,<1.0

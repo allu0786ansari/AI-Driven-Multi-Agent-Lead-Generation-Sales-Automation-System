@@ -1518,7 +1518,8 @@ break, and a failed migration without a database rollback is the classic way to 
   - the lock covers requirements.txt;
   - pip-audit finds no known vulnerability in either file;
   - `npm audit` (shipped code, high and above);
-  - Trivy finds no critical fixable vulnerability in the image.
+  - Trivy (v0.76.2, through trivy-action pinned to its v0.36.0 commit) finds no critical fixable
+    vulnerability in the image.
 - **Fixed now:** react-router-dom 7.18.4 -> 7.18.7 for two advisories. Both concern server-side
   rendering, which the dashboard doesn't use, but a patch release costs nothing.
 

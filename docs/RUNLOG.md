@@ -1717,6 +1717,9 @@ Plan: the last build-side week before the business's own go-live steps. Decision
   - Chromium refuses to register the service worker on a self-signed certificate, even with errors
     ignored. The real Let's Encrypt certificate on the server is fine, so the browser tests use the
     local http address (a secure context too);
+  - CI's browser (Playwright's headless shell) has no Push API and reports notifications as
+    "denied". The browser test now stands in for both, and passes on the headless shell and on
+    full Chromium;
   - two hints in the checklist pointed at the wrong section of meta_setup.md;
   - meta_setup.md now explains subscribing the app to the WhatsApp account, and points to the
     Activity page instead of /docs (off in production).

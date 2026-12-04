@@ -503,17 +503,27 @@ test("week 11: system status, customer data, and a strict content security polic
 
 test("week 12: installable app, notifications on this device, before and now, go-live checklist", async ({ page, context }) => {
   await context.grantPermissions(["notifications"]);
-  // The test browser can't reach Google's push service: stand in for it with a real P-256 key pair.
+  // The test browser can't reach Google's push service, and CI's headless shell has no Push API at
+  // all: stand in for both, with a real P-256 key pair so the server accepts the subscription.
   await page.addInitScript(() => {
     const b64u = (buf: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-    PushManager.prototype.getSubscription = async () => null;
-    PushManager.prototype.subscribe = async function () {
-      const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
-      const raw = await crypto.subtle.exportKey("raw", pair.publicKey);
-      const auth = crypto.getRandomValues(new Uint8Array(16)).buffer;
-      const json = { endpoint: "https://fcm.googleapis.com/fcm/send/e2e-test-device", keys: { p256dh: b64u(raw), auth: b64u(auth) } };
-      return { endpoint: json.endpoint, toJSON: () => json } as unknown as PushSubscription;
+    const fake = {
+      getSubscription: async () => null,
+      subscribe: async () => {
+        const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+        const raw = await crypto.subtle.exportKey("raw", pair.publicKey);
+        const auth = crypto.getRandomValues(new Uint8Array(16)).buffer;
+        const json = { endpoint: "https://fcm.googleapis.com/fcm/send/e2e-test-device", keys: { p256dh: b64u(raw), auth: b64u(auth) } };
+        return { endpoint: json.endpoint, toJSON: () => json };
+      },
     };
+    const w = window as unknown as Record<string, unknown>;
+    if (!("PushManager" in w)) w.PushManager = function PushManager() {};
+    Object.defineProperty(ServiceWorkerRegistration.prototype, "pushManager", { get: () => fake, configurable: true });
+    if (!("Notification" in w)) w.Notification = {};
+    // The headless shell answers "denied" whatever was granted.
+    Object.defineProperty(w.Notification, "permission", { get: () => "granted", configurable: true });
+    (w.Notification as { requestPermission: () => Promise<string> }).requestPermission = async () => "granted";
   });
   await signIn(page);
   // Installable: manifest, icons and the service worker that shows notifications.

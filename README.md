@@ -22,6 +22,7 @@ guides: **start with [docs/go_live.md](docs/go_live.md)**.
 
 | File | What it is |
 |------|------------|
+| [Setup_Command.md](Setup_Command.md) | Install and test it on a new computer from the zip, every command from beginning to end |
 | [docs/project_proposal_ai_lead_gen_agent.txt](docs/project_proposal_ai_lead_gen_agent.txt) | Business proposal: goals, scope, architecture, costs, phases |
 | [docs/technical_implementation_spec.txt](docs/technical_implementation_spec.txt) | Technical spec: API contract, data schema, build plan |
 | [docs/RUNLOG.md](docs/RUNLOG.md) | Week-by-week build log: what was built, how to run it on Windows, test results |
@@ -56,6 +57,9 @@ conversation, point it at this repo and ask it to read `docs/RUNLOG.md` and
 `docs/DECISIONS.md` first.
 
 ## Running it
+
+**New here? [Setup_Command.md](Setup_Command.md)** installs and tests it on a new computer from the
+downloaded zip, step by step from beginning to end (Windows, macOS, Linux, or Docker).
 
 **With Docker** (Docker Desktop on Windows, or Docker on Linux) - details in [docs/docker.md](docs/docker.md):
 

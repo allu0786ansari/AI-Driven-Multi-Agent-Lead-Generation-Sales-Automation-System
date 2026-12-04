@@ -1,5 +1,9 @@
 # Checks every push and pull request:
-#   backend   - lint + all tests on Python 3.11 and 3.13
+#   backend   - lint + all tests on Python 3.11, 3.13 and 3.14, installed from requirements-dev.lock;
+#               the lock files must be exactly what requirements*.txt resolve to
+#   windows   - Setup_Command.md on a real Windows machine (Python 3.13, 3.14, 3.15), in Windows PowerShell 5.1: install from
+#               the lock, database, account, catalog, all backend tests, dashboard build and tests,
+#               start, demo customers, browser tests
 #   dashboard - typecheck, unit tests, production build
 #   docker    - builds the real image (official python/node bases), starts it like a user would,
 #               loads the demo conversations and runs the browser tests against the container
@@ -26,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.13"]
+        python: ["3.11", "3.13", "3.14"]
     defaults:
       run:
         working-directory: backend
@@ -36,24 +40,22 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache: pip
-          cache-dependency-path: backend/requirements*.txt
-      - run: pip install -r requirements-dev.txt
+          cache-dependency-path: backend/requirements*
+      - run: pip install -r requirements-dev.lock
+      - run: pip check
       - run: ruff check . ../deploy
       - run: ruff format --check . ../deploy
       - run: python -m pytest
       - name: Deploy scripts
         run: shellcheck ../deploy/install.sh
-      - name: The lock file matches requirements.txt
+      - name: The lock files are exactly what requirements*.txt resolve to (all platforms)
         if: matrix.python == '3.13'
         run: |
-          python - <<'PY'
-          import re
-          from pathlib import Path
-          lock = {re.split("==", l)[0].lower().replace("_", "-") for l in Path("requirements.lock").read_text().splitlines() if "==" in l}
-          wanted = {re.split(r"[<>=\[ ]", l)[0].lower() for l in Path("requirements.txt").read_text().splitlines() if l and not l.startswith("#")}
-          missing = wanted - lock
-          assert not missing, f"in requirements.txt but not in requirements.lock: {missing} - regenerate the lock"
-          PY
+          pip install uv==0.11.32
+          uv pip compile requirements.txt --universal --python-version 3.11 -c requirements.lock --no-header --quiet -o /tmp/rt.lock
+          uv pip compile requirements-dev.txt --universal --python-version 3.11 -c requirements.lock --no-header --quiet -o /tmp/dev.lock
+          diff <(grep -v '^#' requirements.lock) /tmp/rt.lock
+          diff <(grep -v '^#' requirements-dev.lock) /tmp/dev.lock
 
   dashboard:
     runs-on: ubuntu-latest
@@ -71,6 +73,96 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  windows:
+    # Setup_Command.md, steps 2-9, on a real Windows machine in Windows PowerShell 5.1.
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14", "3.15"]
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Tools (step 0)
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          py -${{ matrix.python }} --version
+          node --version
+          npm --version
+      - name: Python environment and packages (steps 1-2)
+        working-directory: backend
+        run: |
+          Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force
+          py -${{ matrix.python }} -m venv .venv
+          .\.venv\Scripts\Activate.ps1
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.lock
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python --version
+          pip check
+      - name: Settings file (step 3; Notepad's three edits done by script)
+        working-directory: backend
+        run: |
+          Copy-Item .env.example .env
+          $secret = .\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))"
+          $lines = (Get-Content .env -Encoding UTF8) -replace '^JWT_SECRET=.*', "JWT_SECRET=$secret" -replace '^META_APP_SECRET=.*', 'META_APP_SECRET=sandbox-secret' -replace '^META_VERIFY_TOKEN=.*', 'META_VERIFY_TOKEN=sandbox-verify-token'
+          [IO.File]::WriteAllLines((Join-Path $PWD '.env'), $lines)   # UTF-8 without BOM, as Notepad saves it
+      - name: Database, test account, products (step 4)
+        working-directory: backend
+        run: |
+          .\.venv\Scripts\Activate.ps1
+          python -m alembic upgrade head
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python -m scripts.create_user --email owner@store.test --name Owner --business-name "Sharma Kitchen Store" --password sandbox-pass-123
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python -m scripts.load_catalog
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Backend tests (step 5)
+        working-directory: backend
+        run: |
+          .\.venv\Scripts\Activate.ps1
+          python -m pytest
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Dashboard packages, tests, build (step 6)
+        working-directory: frontend
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          npm test
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Start the server, load demo customers (steps 7-8)
+        working-directory: backend
+        run: |
+          Start-Process -FilePath .\.venv\Scripts\python.exe -ArgumentList '-m','uvicorn','app.main:app' -RedirectStandardOutput ..\server.log -RedirectStandardError ..\server.err.log
+          $ok = $false
+          foreach ($i in 1..60) { try { Invoke-RestMethod http://127.0.0.1:8000/api/health | Out-Null; $ok = $true; break } catch { Start-Sleep 1 } }
+          if (-not $ok) { Get-Content ..\server.err.log; exit 1 }
+          .\.venv\Scripts\Activate.ps1
+          python -m scripts.simulate demo
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Start-Sleep 8
+          $t = (Invoke-RestMethod -Method Post http://127.0.0.1:8000/api/auth/login -Body @{ username = 'owner@store.test'; password = 'sandbox-pass-123' }).access_token
+          $leads = Invoke-RestMethod http://127.0.0.1:8000/api/leads?limit=50 -Headers @{ Authorization = "Bearer $t" }
+          "leads: $($leads.Count)"
+          if ($leads.Count -ne 8) { Get-Content ..\server.err.log -Tail 50; exit 1 }
+      - name: Browser tests (step 9)
+        working-directory: frontend
+        run: |
+          npx playwright install chromium
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          npm run e2e
+          if ($LASTEXITCODE -ne 0) { Get-Content ..\server.err.log -Tail 80; exit 1 }
 
   security:
     runs-on: ubuntu-latest

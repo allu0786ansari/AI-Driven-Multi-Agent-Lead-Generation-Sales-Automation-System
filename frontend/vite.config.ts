@@ -16,7 +16,9 @@ export default defineConfig({
       "/ws": { target: backend.replace(/^http/, "ws"), ws: true },
     },
   },
-  build: { outDir: "dist", sourcemap: false },
+  // The app is one ~510 kB file (~150 kB gzipped), fine for a dashboard used all day; the
+  // password-strength word lists (~250 kB gzipped) load separately, only on password pages.
+  build: { outDir: "dist", sourcemap: false, chunkSizeWarningLimit: 600 },
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test-setup.ts"],

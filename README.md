@@ -427,7 +427,7 @@ business's own 50-100 real messages with the chosen model (`python -m scripts.ev
 | Dashboard with 10 salespeople working concurrently | p95 **≤ 38 ms**, **0 errors** |
 | Server memory, without the model | about 100 MB |
 | Container start to healthy | about 9 s |
-| Dashboard JavaScript | 480 kB (141 kB gzipped) |
+| Dashboard JavaScript | 511 kB (151 kB gzipped), plus the password-strength word lists (250 kB gzipped) loaded only on password pages |
 
 ### 7.3 Throughput with a slow model (load test, Week 11)
 

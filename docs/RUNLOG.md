@@ -1927,7 +1927,8 @@ one to its evidence. Decisions D-070 to D-075.
   - the API not rate-limited;
   - a 500 showing the exception.
 - **Dashboard:** typecheck clean, **90 unit tests passed** (69 + 21), `npm audit` 0. The strength
-  meter loads only on password pages (~250 kB gzipped).
+  meter loads only on password pages (~250 kB gzipped). The app itself: 511 kB, 151 kB gzipped
+  (480/141 in Week 12); the build's size warning now starts at 600 kB.
 - **Browser tests:** **24 passed** (20 dashboard, including invitation, forgot password and change
   of email through the test mailbox, and 4 quality: 8 sizes signed in and out, axe at phone and
   desktop size, 0 violations).

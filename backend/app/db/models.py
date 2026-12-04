@@ -477,6 +477,7 @@ class AlertPreference(Base):
     email_on: Mapped[bool] = mapped_column(Boolean, default=True)
     telegram_chat_id: Mapped[str] = mapped_column(String(64), default="")
     kinds: Mapped[list[str]] = mapped_column(JSON, default=list)
+    push_on: Mapped[bool] = mapped_column(Boolean, default=True)  # Week 12: on their phones/computers
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
 
@@ -517,6 +518,29 @@ class SignInAttempt(Base):
     ip: Mapped[str] = mapped_column(String(64), default="")
     outcome: Mapped[str] = mapped_column(String(16))  # SignInOutcome
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class PushSubscription(Base):
+    """One phone or computer that gets alerts as notifications (Week 12, D-066).
+
+    Made when someone presses "Turn on notifications" in the dashboard on that device.
+    The endpoint is the push service's address for it (Google, Mozilla, Apple, Microsoft);
+    p256dh and auth are the browser's keys for encrypting what is sent to it.
+    """
+
+    __tablename__ = "push_subscriptions"
+    __table_args__ = (UniqueConstraint("endpoint"), Index(None, "user_id"))
+
+    subscription_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.business_id"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"))
+    endpoint: Mapped[str] = mapped_column(Text)
+    p256dh: Mapped[str] = mapped_column(String(128))
+    auth: Mapped[str] = mapped_column(String(64))
+    label: Mapped[str] = mapped_column(String(120), default="")  # "Chrome on Android"
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    last_ok_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    last_error: Mapped[str | None] = mapped_column(Text)
 
 
 class RevokedToken(Base):

@@ -136,6 +136,9 @@ class Settings(BaseSettings):
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
     telegram_api_base_url: str = "https://api.telegram.org"
+    # Week 12: who push services may contact about our notifications (mailto: or https://).
+    # Empty = ALERT_EMAIL_FROM, else DASHBOARD_URL.
+    web_push_subject: str = ""
 
     # ---- Week 4: dashboard ----
     # Built React app (npm run build in /frontend). Served at / when the folder exists.

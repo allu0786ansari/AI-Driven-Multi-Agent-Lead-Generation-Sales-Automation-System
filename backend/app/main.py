@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
 from app import handlers as _handlers  # noqa: F401 - registers event handlers with the router
+from app.api.alerts import push_router
 from app.api.alerts import router as alerts_router
 from app.api.analytics import router as analytics_router
 from app.api.audit import router as audit_router
@@ -111,6 +112,7 @@ def create_app() -> FastAPI:
     app.include_router(settings_router)
     app.include_router(notifications_router)
     app.include_router(alerts_router)
+    app.include_router(push_router)
     app.include_router(templates_router)
     app.include_router(nurture_router)
     app.include_router(analytics_router)

@@ -294,6 +294,7 @@ export interface AlertRoutingSettings {
 
 export interface AlertPrefs {
   email_on: boolean;
+  push_on: boolean;
   telegram_chat_id: string;
   kinds: AlertKind[];
   email: string;
@@ -409,6 +410,13 @@ export interface AnalyticsSummary {
     opt_outs: number;
   };
   hot_label_feedback: { answered: number; agreed: number; agreement_pct: number | null; target_pct: number };
+  /** Week 12: the figures from before automation next to now; null until entered in Settings. */
+  baseline: {
+    measured_from: string | null;
+    measured_to: string | null;
+    notes: string;
+    rows: { key: string; label: string; before: number; now: number | null; better: boolean | null }[];
+  } | null;
 }
 
 export interface AnalyticsCosts {

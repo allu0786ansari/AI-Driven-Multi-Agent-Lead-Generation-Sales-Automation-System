@@ -382,6 +382,69 @@ class MessagingCosts(Section):
         }
 
 
+class BaselineComparison(Section):
+    """Before the lead desk (Settings -> Before automation) next to the same figures now (Week 12, D-068).
+
+    `better` is from the business's side: a shorter first response, higher rates, lower cost.
+    Leads per month are scaled from the period. Figures without a "before" are left out.
+    """
+
+    key = "baseline"
+
+    def run(self) -> dict[str, Any] | None:
+        from app.analytics.baseline import SECTION as BASELINE
+
+        if not BASELINE.is_saved(self.session, self.business_id):
+            return None
+        before = BASELINE.load(self.session, self.business_id)
+        funnel = Funnel(self.data)
+        rates = funnel.rates()
+        first = FirstResponse(self.data).run()
+        costs = MessagingCosts(self.data).run()
+        per_month = round(funnel.counts()["captured"] * 30 / self.period.days) if self.period.days else None
+        now_minutes = round(first["median_seconds"] / 60, 1) if first["median_seconds"] is not None else None
+        per_qualified = (
+            float(costs["per_qualified_lead"]) if costs["per_qualified_lead"] is not None else None
+        )
+        rows = [
+            (
+                "first_response_minutes",
+                "Median first response (minutes)",
+                before.first_response_minutes,
+                now_minutes,
+                "lower",
+            ),
+            (
+                "reply_rate_pct",
+                "Leads who reply (%)",
+                before.reply_rate_pct,
+                rates["reply_rate_pct"],
+                "higher",
+            ),
+            ("conversion_pct", "Leads who buy (%)", before.conversion_pct, rates["conversion_pct"], "higher"),
+            (
+                "cost_per_qualified_lead_inr",
+                "Messaging cost per qualified lead (₹)",
+                before.cost_per_qualified_lead_inr,
+                per_qualified,
+                "lower",
+            ),
+            ("leads_per_month", "Leads per month", before.leads_per_month, per_month, "higher"),
+        ]
+        out = []
+        for key, label, was, now, good in rows:
+            if was is None:
+                continue
+            better = None if now is None or now == was else (now < was) == (good == "lower")
+            out.append({"key": key, "label": label, "before": was, "now": now, "better": better})
+        return {
+            "measured_from": before.measured_from,
+            "measured_to": before.measured_to,
+            "notes": before.notes,
+            "rows": out,
+        }
+
+
 class Report:
     """Loads the period's data once and runs the sections over it."""
 
@@ -407,6 +470,7 @@ class SummaryReport(Report):
             Handoffs.key: Handoffs(d).run(),
             FollowUps.key: FollowUps(d).run(),
             HotLabelFeedback.key: HotLabelFeedback(d).run(),
+            BaselineComparison.key: BaselineComparison(d).run(),  # Week 12
         }
 
 

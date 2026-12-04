@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 from app.alerts.senders import AlertSendError, channels_available, get_alert_senders
 from app.config import get_settings
 from app.db.enums import NotificationKind, Role
-from app.db.models import AlertPreference, Lead, User
+from app.db.models import AlertPreference, Lead, PushSubscription, User
 from app.domain.audit import AuditAction
 from app.domain.business_settings import ALERT_KINDS
 from app.domain.errors import RuleViolation
@@ -46,6 +46,7 @@ TEST_INTERVAL_SECONDS = 30
 
 class AlertPreferences(BaseModel):
     email_on: bool = True
+    push_on: bool = True  # Week 12: on the phones and computers where notifications are turned on
     telegram_chat_id: str = Field(default="", max_length=64)
     kinds: list[NotificationKind] = Field(default_factory=lambda: list(ALERT_KINDS))
 
@@ -75,7 +76,9 @@ def preferences_of(session: Session, user_id: str) -> AlertPreferences:
     row = session.get(AlertPreference, user_id)
     if row is None:
         return AlertPreferences()
-    return AlertPreferences(email_on=row.email_on, telegram_chat_id=row.telegram_chat_id, kinds=row.kinds)
+    return AlertPreferences(
+        email_on=row.email_on, push_on=row.push_on, telegram_chat_id=row.telegram_chat_id, kinds=row.kinds
+    )
 
 
 class AlertRouter:
@@ -93,6 +96,10 @@ class AlertRouter:
                 select(User).where(User.business_id == self._business_id, User.is_active.is_(True), *where)
             )
         )
+
+    def _devices(self, user_id: str) -> list[str]:
+        mine = select(PushSubscription.subscription_id).where(PushSubscription.user_id == user_id)
+        return list(self._session.scalars(mine))
 
     def owner(self, lead: Lead | None) -> User | None:
         """The lead's owner if still an active member (a lead whose owner left counts as unowned)."""
@@ -130,6 +137,9 @@ class AlertRouter:
                 add(Recipient(person.user_id, name, "email", person.email))
             if prefs.telegram_chat_id:
                 add(Recipient(person.user_id, name, "telegram", prefs.telegram_chat_id))
+            if prefs.push_on:
+                for device in self._devices(person.user_id):
+                    add(Recipient(person.user_id, name, "push", device))
 
         owned = self.owner(lead) is not None
         mode = self._routing.shop_address
@@ -168,6 +178,7 @@ class AlertPreferenceService:
             self._session.add(row)
         before = self.get()
         row.email_on = prefs.email_on
+        row.push_on = prefs.push_on
         row.telegram_chat_id = prefs.telegram_chat_id
         row.kinds = [str(k) for k in prefs.kinds]
         AuditService(self._session, self._principal).record(
@@ -175,6 +186,7 @@ class AlertPreferenceService:
             target_type="user",
             target_id=self._principal.user_id,
             email_on=prefs.email_on,
+            push_on=prefs.push_on,
             telegram=bool(prefs.telegram_chat_id),
             telegram_changed=before.telegram_chat_id != prefs.telegram_chat_id,
             kinds=[str(k) for k in prefs.kinds],
@@ -202,11 +214,14 @@ class AlertPreferenceService:
             ("email", self._principal.email if prefs.email_on else ""),
             ("telegram", prefs.telegram_chat_id),
         ]
+        devices = AlertRouter(self._session, self._principal.business_id)._devices(self._principal.user_id)
+        # Week 12: one test per device with notifications on ("off" when there is none).
+        targets += [("push", d) for d in devices] if prefs.push_on and devices else [("push", "")]
         results: list[TestResult] = []
         for channel, address in targets:
             if not address:
                 results.append(TestResult(channel, "", "off"))
-            elif not live:
+            elif not live and channel != "push":
                 results.append(
                     TestResult(channel, address, "logged", "Alerts are in log mode (ALERTS_MODE=log).")
                 )

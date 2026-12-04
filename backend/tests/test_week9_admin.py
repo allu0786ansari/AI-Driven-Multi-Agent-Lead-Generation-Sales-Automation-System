@@ -44,6 +44,7 @@ from tests.conftest import TEST_PASSWORD, add_member, login, signed_post
 SECTIONS = [
     "business", "qualification", "assignment", "nurture", "messaging",
     "templates", "rates", "alerts", "content_products", "retention",  # Week 11
+    "baseline",  # Week 12
 ]  # fmt: skip
 
 
@@ -472,7 +473,9 @@ def test_alert_settings_api_and_the_test_button(
     [audit] = _audits("alerts.preferences_changed")
     assert audit.detail["telegram"] is True and "-100123" not in json.dumps(audit.detail)
     results = client.post("/api/me/alerts/test", headers=sales_headers).json()
-    assert [(r["channel"], r["result"]) for r in results] == [("email", "logged"), ("telegram", "logged")]
+    assert [(r["channel"], r["result"]) for r in results] == [
+        ("email", "logged"), ("telegram", "logged"), ("push", "off"),  # Week 12: no device yet
+    ]  # fmt: skip
     again = client.post("/api/me/alerts/test", headers=sales_headers)
     assert again.status_code == 422 and "half a minute" in again.json()["detail"]
 
@@ -481,7 +484,11 @@ def test_alert_settings_api_and_the_test_button(
     email = FakeAlertSender("email")
     monkeypatch.setattr("app.services.alert_routing.get_alert_senders", lambda: {"email": email})
     results = client.post("/api/me/alerts/test", headers=sales_headers).json()
-    assert [(r["channel"], r["result"]) for r in results] == [("email", "sent"), ("telegram", "failed")]
+    assert [(r["channel"], r["result"]) for r in results] == [
+        ("email", "sent"),
+        ("telegram", "failed"),
+        ("push", "off"),
+    ]
     assert email.sent[0][0] == "ravi@example.com"
 
 

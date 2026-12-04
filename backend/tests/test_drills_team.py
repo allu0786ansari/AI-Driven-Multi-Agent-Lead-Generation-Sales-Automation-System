@@ -42,6 +42,8 @@ FOR_SALESPEOPLE = {
     ("GET", "/api/products/export"), ("GET", "/api/templates"),
     ("GET", "/api/notifications"), ("GET", "/api/notifications/unread-count"), ("POST", "/api/notifications/read"),
     ("GET", "/api/me/alerts"), ("PUT", "/api/me/alerts"), ("POST", "/api/me/alerts/test"),
+    ("GET", "/api/me/push"), ("POST", "/api/me/push"),  # Week 12: notifications on devices
+    ("DELETE", "/api/me/push/{subscription_id}"),
     ("GET", "/api/performance/me"), ("GET", "/api/performance/me/referral"),
     ("GET", "/api/performance/me/referral/qr.svg"), ("GET", "/api/credits/policy"),
 }  # fmt: skip

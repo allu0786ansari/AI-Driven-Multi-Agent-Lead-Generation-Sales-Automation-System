@@ -14,7 +14,9 @@ unlocks it. Week 10 adds the Audit log page (who did what, in plain words, with
 filters, Excel export and a tamper-evident chain) and drills with several people
 acting at once; that completes Phase 2. Week 11 makes it ready for a server: one-command
 install with HTTPS, updates that roll back, encrypted off-site backups, alerts and a System page,
-a security review, and a customer-data retention setting (docs/deployment.md).
+a security review, and a customer-data retention setting (docs/deployment.md). Week 12 makes it a
+phone app with push notifications, adds a go-live checklist and a before/after comparison, and the
+guides: **start with [docs/go_live.md](docs/go_live.md)**.
 
 ## Documents
 
@@ -26,6 +28,8 @@ a security review, and a customer-data retention setting (docs/deployment.md).
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Every change made during development that differs from the proposal/spec, and why |
 | [docs/meta_setup.md](docs/meta_setup.md) | Meta/WhatsApp setup checklist, webhook settings, template and opt-in drafts, feedback to Meta |
 | [docs/docker.md](docs/docker.md) | Running it in Docker: first start, moving existing data, backups, Ollama, ngrok, troubleshooting |
+| [docs/go_live.md](docs/go_live.md) | Going live: the business's own steps, in order, with the go-live checklist |
+| [docs/guide_salesperson.md](docs/guide_salesperson.md), [docs/guide_admin.md](docs/guide_admin.md) | Daily use, for salespeople and for admins |
 | [docs/deployment.md](docs/deployment.md) | Running it for real: a server with HTTPS, off-site backups, monitoring, updates with rollback, the office-PC option |
 | [docs/security_review.md](docs/security_review.md) | Security review against OWASP ASVS 5.0 Level 1: what is in place, how it is tested, known gaps |
 | [docs/demo_script.md](docs/demo_script.md) | Stakeholder demo: a simulated rehearsal and the live version |

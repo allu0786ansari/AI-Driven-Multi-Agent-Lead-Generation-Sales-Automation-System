@@ -22,7 +22,7 @@ const DELIVERY: Record<string, string> = {
   failed: "Could not be sent",
 };
 
-const VIA: Record<string, string> = { email: "Email", telegram: "Telegram" };
+const VIA: Record<string, string> = { email: "Email", telegram: "Telegram", push: "Notification" };
 const HOW: Record<string, string> = { sent: "", logged: " (test mode, not sent)", queued: " (sending)", failed: " (failed)" };
 
 /** "Email to Ravi, Telegram to Ravi (failed)" - who got it outside the dashboard (Week 9). */

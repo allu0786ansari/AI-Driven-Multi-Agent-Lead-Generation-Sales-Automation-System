@@ -98,6 +98,37 @@ export function Analytics() {
             )}
           </div>
 
+          {s.baseline && s.baseline.rows.length > 0 && (
+            <Card
+              title="Before and now"
+              intro={`Before: ${s.baseline.measured_from && s.baseline.measured_to ? `${s.baseline.measured_from} to ${s.baseline.measured_to}` : "as entered in Settings"}. Now: the last ${s.period.days} days.`}
+            >
+              <table className="w-full max-w-2xl text-sm" aria-label="Before and now">
+                <thead>
+                  <tr className="text-left text-xs text-ink-3">
+                    <th className="py-1 font-medium">Measure</th>
+                    <th className="py-1 text-right font-medium">Before</th>
+                    <th className="py-1 text-right font-medium">Now</th>
+                    <th className="py-1 pl-3 font-medium" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {s.baseline.rows.map((r) => (
+                    <tr key={r.key} className="border-t border-rule">
+                      <td className="py-2">{r.label}</td>
+                      <td className="tabular py-2 text-right">{r.before}</td>
+                      <td className="tabular py-2 text-right font-semibold">{r.now ?? "-"}</td>
+                      <td className="py-2 pl-3 text-xs font-medium" style={{ color: r.better ? "var(--ok)" : r.better === false ? "var(--danger)" : "var(--ink-3)" }}>
+                        {r.better ? "Better" : r.better === false ? "Worse" : "Same"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {s.baseline.notes && <p className="text-xs text-ink-3">{s.baseline.notes}</p>}
+            </Card>
+          )}
+
           <Card title="New leads per day" intro={`Last ${s.period.days} days, ${s.period.timezone} time.`}>
             <ColumnChart
               title="New leads per day"

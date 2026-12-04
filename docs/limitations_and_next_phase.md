@@ -49,6 +49,25 @@ Phase 2 made the prototype a tool for one business with a sales team. All of it 
 - **Not tried with a real team yet.** The drills simulate people acting at once; the first weeks
   with your salespeople are the real check. Watch the Audit log and Performance pages.
 
+## Production readiness (Weeks 11-12)
+
+Everything on the build side for running it every day on a server:
+
+| Week | Built |
+|---|---|
+| 11 | Server kit (Caddy HTTPS, `install.sh`, `update.py` with rollback of code and database), security headers and checks, server-side sign-out, encrypted off-site backups, System page and system alerts, uptime heartbeat, customer-data retention, dependency scanning, load test with a slow model, parallel replies |
+| 12 | The dashboard as a phone app with push notifications, the go-live checklist, Before and now on Analytics, guides (go_live.md, guide_salesperson.md, guide_admin.md) |
+
+**What is left is the business's part** (docs/go_live.md):
+- Meta approvals and tokens;
+- the server;
+- the model choice on real messages;
+- alert accounts;
+- the products, team and settings;
+- a 2-week pilot.
+
+The go-live checklist shows exactly what is missing.
+
 ## What was built against the proposal (six-week prototype)
 
 | Proposal phase | Status |

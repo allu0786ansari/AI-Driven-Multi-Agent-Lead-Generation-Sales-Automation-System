@@ -1553,3 +1553,86 @@ Known vulnerabilities should stop a release, not be found by someone else.
 **Why:** the proposal's target is a first answer within a minute. With a slow local model, the
 model's speed is the limit, and the worker must not add to it. Measured before and after in
 RUNLOG Week 11.
+
+---
+
+## D-066 - 2026-12-06 - Week 12 - The dashboard as a phone app, with push notifications
+
+**Decision:**
+- **Installable:** the dashboard can be installed on a phone or computer (a web app manifest,
+  icons, a service worker). It opens full-screen like an app, from the home screen. There is no
+  app store and nothing to update separately.
+- **Push alerts:** a new alert channel, **push**. Each person turns notifications on per device
+  (You page -> Turn on for this device), and can switch push off for all their devices. Alerts
+  then pop up even when the dashboard is closed; tapping one opens the lead (system alerts open
+  Settings -> System).
+- **Standards, without a new library** (pywebpush 2 pulls in an async HTTP stack):
+  - RFC 8291 message encryption (aes128gcm) and RFC 8292 VAPID, with the `cryptography` package
+    and PyJWT already in use.
+  - Checked byte for byte against RFC 8291's published test vector, and decrypted by the
+    reference `http_ece` library in tests.
+- **Keys and safety:**
+  - The VAPID key pair is made on first use and kept in the database, so it is in every backup and
+    phones keep working after a restore.
+  - Subscriptions may only point at the browsers' push services (Google, Mozilla, Apple,
+    Microsoft) over https. A signed-in user can't make the server send requests elsewhere.
+  - A device that unsubscribed (410/404) is forgotten.
+- **Test mode:** push is sent even with ALERTS_MODE=log, since it reaches only the team's own
+  devices that asked for it.
+
+**Why:** salespeople are away from the desk. Email is slow to notice, and not everyone uses
+Telegram. A native app would mean two app stores and a release process; a web app does the same
+job here (iPhone: from iOS 16.4, once added to the Home Screen).
+
+---
+
+## D-067 - 2026-12-06 - Week 12 - Go-live checklist and guides
+
+**Decision:**
+- **Settings -> Go-live checklist** (and `python -m scripts.golive`) checks the real things, each
+  with how to fix it:
+  - **Server:** the public https address from outside (it must answer as THIS server), Meta's
+    webhook handshake through it, the certificate's remaining days, unsafe settings.
+  - **Meta:** the WhatsApp number (verified name, quality rating), the app's subscription to the
+    WhatsApp account and the Page (leadgen, feed, messages), Instagram, and every template the
+    system sends is approved with the right number of values.
+  - **AI model:** reachable and timed, with what that means when 10 customers write at once at the
+    current `WORKER_CONCURRENCY`.
+  - **Alerts:** live; SMTP accepts the sign-in; the Telegram token works; any salesperson no alert
+    would reach is named.
+  - **Backups and monitoring:** the off-site copy and the uptime monitor worked recently; the
+    retention period is decided.
+  - **The business:** products, the name, salespeople, a second admin, the own-link number, the
+    "before" figures.
+
+  "Ready" means no red line.
+- **Guides:**
+  - docs/go_live.md: the business's own steps in the order that wastes least time (Meta approvals
+    first), ending with a 2-week pilot;
+  - docs/guide_salesperson.md and docs/guide_admin.md: daily use.
+
+**Why:** the remaining work needs the business's accounts and decisions. A checker that tests the
+real connections turns "is it set up right?" into a list of red lines with fixes. The browser tests
+showed that settings-only checks miss things: a template can be "approved" but with the wrong
+number of values.
+
+---
+
+## D-068 - 2026-12-06 - Week 12 - Before and now
+
+**Decision:**
+- **Settings -> Before automation:** the business enters what it measured before. Every field is
+  optional. The fields are:
+  - the dates measured;
+  - the median first reply;
+  - the reply rate;
+  - leads who bought;
+  - the cost per qualified lead;
+  - leads per month;
+  - notes.
+- **Analytics -> Before and now** shows each figure next to the same one for the chosen period,
+  marked better, worse or the same (a shorter reply and a lower cost are better). It is a `Section`
+  in the analytics query classes (D-056).
+
+**Why:** the proposal's business success criteria (Section 9) are measured "against the Phase 0
+baseline". Until now there was nowhere to put the baseline.

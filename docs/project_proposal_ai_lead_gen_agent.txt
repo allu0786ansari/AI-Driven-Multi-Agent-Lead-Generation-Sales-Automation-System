@@ -1,8 +1,27 @@
 PROJECT PROPOSAL
 AI-Driven Multi-Agent Lead Generation & Sales Automation System
 ==================================================================
-Revision 12 - 5 December 2026 (Week 11 build: ready for a server)
+Revision 13 - 6 December 2026 (Week 12 build: ready to go live)
 (Companion document: technical_implementation_spec.txt)
+
+
+REVISION 13 NOTES (see docs/DECISIONS.md D-066 to D-068)
+---------------------------------------------------------
+- Week 12 (built):
+  - The dashboard installs on a phone like an app. Alerts pop up on
+    each salesperson's phone even when it is closed; tapping one opens
+    the lead.
+  - A go-live checklist checks the real connections and says what is
+    still missing and how to fix it: the https address, Meta (number,
+    templates, subscriptions), the AI model's speed, alerts, backups and
+    the business setup.
+  - Analytics shows "Before and now" against the figures from before
+    automation (Section 9's business criteria).
+  - Guides: docs/go_live.md (the business's own steps, in order: Meta
+    approvals, server, model, alerts, settings, a 2-week pilot) and
+    guides for salespeople and admins.
+- The build side is complete. What remains needs the business's
+  accounts and decisions (docs/go_live.md).
 
 
 REVISION 12 NOTES (see docs/DECISIONS.md D-058 to D-064)
@@ -616,9 +635,11 @@ Week 11 (built): server, security, backups, monitoring
   - One-command install on a server with HTTPS; updates that roll back;
     encrypted off-site backups; alerts and a System page; customer-data
     retention setting; security review
-Week 12: go-live readiness
-  - Go-live checker; phone app with alerts; before/after comparison;
+Week 12 (built, Rev 13): go-live readiness
+  - Phone app with alerts; go-live checklist; before/after comparison;
     guides
+Build side complete; next: the business's go-live steps
+(docs/go_live.md).
 
 
 9. SUCCESS CRITERIA FOR PROTOTYPE

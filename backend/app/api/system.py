@@ -102,6 +102,17 @@ async def system_status(
     return out
 
 
+@router.get("/system/golive", dependencies=[allow(Permission.SYSTEM_VIEW)])
+async def golive(me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]) -> dict[str, Any]:
+    """The go-live checklist (Week 12, D-067): Meta, the server, the model, alerts, backups, the
+    business. Calls Meta, the public address and the model, so it takes a few seconds."""
+    from app.ops.golive import GoLiveCheck
+
+    result = await run_in_threadpool(lambda: GoLiveCheck(db, me.business_id).run())
+    db.commit()  # a check may create the push key pair on first use
+    return result
+
+
 @router.post("/system/retention-preview", dependencies=[allow(Permission.SETTINGS_VIEW)])
 def retention_preview(
     body: RetentionPolicy, me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]

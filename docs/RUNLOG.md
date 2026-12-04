@@ -1648,3 +1648,132 @@ Nothing new is required in `.env`. New, optional: `OFFSITE_BACKUP` and friends,
 **Week 12 - go-live readiness:** a checker for the Meta connection, the server and the model; the
 dashboard as an installable phone app with alerts; before/after comparison with the baseline;
 guides for salespeople and admins.
+
+---
+
+## Week 12 - Go-live readiness: phone app with notifications, go-live checklist, before and now (2026-12-06) - branch `week-12`
+
+Plan: the last build-side week before the business's own go-live steps. Decisions D-066 to D-068.
+**Start here next: [docs/go_live.md](go_live.md).**
+
+### What was built
+
+| Area | Where | Notes |
+|---|---|---|
+| Phone app | `frontend/public/manifest.webmanifest`, `sw.js`, icons | The dashboard installs on a phone or computer and opens full-screen from the home screen |
+| Push notifications | You page -> **Turn on for this device**; `app/alerts/webpush.py`, `app/services/push.py` | Alerts pop up even when the app is closed; tapping one opens the lead. Per device, switchable. Encrypted to the device (RFC 8291) and signed (RFC 8292); only browsers' push services are accepted |
+| Go-live checklist | Settings -> **Go-live checklist**; `python -m scripts.golive` | Checks the https address from outside, Meta's webhook handshake, the certificate, the WhatsApp number and templates, Page and WhatsApp subscriptions, Instagram, the model's speed, alerts, backups, monitoring and the business setup; each red line says how to fix it |
+| Before and now | Settings -> **Before automation**; Analytics -> **Before and now** | The figures from before next to the period's, marked better or worse |
+| Guides | `docs/go_live.md`, `docs/guide_salesperson.md`, `docs/guide_admin.md` | Your steps in order; daily use for salespeople and admins |
+
+### Test results (sandbox)
+
+- **Backend:** `pytest` **576 passed** on Python 3.13 and 3.11 (560 from Week 11 + 16 in
+  test_week12). `ruff` and `alembic check` clean; 0011 -> 0012 -> 0011 -> 0012 works.
+- **Standards:**
+  - the push encryption reproduces **RFC 8291's published test vector byte for byte**, and the
+    reference library (`http_ece`) decrypts our messages;
+  - the VAPID signature verifies with the public key the browser receives.
+- **Mutation checks: 16, all caught.**
+  - **Push:**
+    - any push address accepted;
+    - an unsubscribed phone kept;
+    - push sent though switched off;
+    - push blocked in test mode;
+    - the wrong record delimiter;
+    - a tap opening the alerts page instead of the lead;
+    - the VAPID key remade each time;
+    - someone else's device removable.
+  - **Checklist:**
+    - templates not checked for approval;
+    - a red quality rating passing;
+    - the webhook answer not compared;
+    - another server's address accepted;
+    - missing Page fields ignored;
+    - unreachable salespeople not named.
+  - **Before and now:**
+    - better/worse reversed;
+    - dates in any order.
+- **The checklist caught a real mistake while I wrote its tests:** my sample templates had the wrong
+  number of values for the default follow-ups. That is exactly the "approved but WhatsApp refuses
+  it" case it is there for.
+- **Dashboard:** typecheck clean, **69 unit tests passed** (66 + 3), `npm audit` 0. Build: 480 kB
+  JavaScript (142 kB gzipped).
+- **Browser tests: 16 passed** (15 + Week 12). The Week 12 test:
+  - the manifest and icons are served and the service worker registers;
+  - **Turn on for this device** subscribes and the device is listed (the push service is simulated
+    with a real P-256 key, because the test browser can't reach Google);
+  - Before automation -> Analytics shows "Better";
+  - the go-live checklist says "Not ready yet" in test mode, with the Meta line to fix.
+
+  Phone width (390 px): the Go-live checklist, Before automation, Analytics and You pages have no
+  sideways scrolling.
+- **Real upgrade:** the database the Week 11 code made upgraded to 0012, with foreign-key and
+  integrity checks clean. With the Week 12 server:
+  - push, the baseline and the checklist work on the old data;
+  - the audit chain is intact (29 entries);
+  - existing alert settings get push on.
+- **Found while building:**
+  - Chromium refuses to register the service worker on a self-signed certificate, even with errors
+    ignored. The real Let's Encrypt certificate on the server is fine, so the browser tests use the
+    local http address (a secure context too);
+  - two hints in the checklist pointed at the wrong section of meta_setup.md;
+  - meta_setup.md now explains subscribing the app to the WhatsApp account, and points to the
+    Activity page instead of /docs (off in production).
+
+### Run it on Windows
+
+**Back up first** (migration 0012):
+```powershell
+docker compose exec app python -m scripts.backup now     # Docker
+python -m scripts.backup now                             # without Docker
+```
+**Docker:** `python deploy\update.py --compose docker-compose.yml --env-file ""` (it backs up,
+updates and rolls back if needed), or as before: `git pull` and `docker compose up -d --build`.
+
+**Without Docker:**
+```powershell
+cd backend
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python -m alembic upgrade head            # Running upgrade 0011 -> 0012, push_subscriptions ...
+python -m pytest                          # 576 passed
+cd ..\frontend
+npm ci
+npm test                                  # 69 passed
+npm run build
+cd ..\backend
+python -m uvicorn app.main:app --reload
+```
+Nothing new is required in `.env` (`WEB_PUSH_SUBJECT` is optional).
+
+### Try it
+
+1. **Settings -> Go-live checklist -> Run the checks.** In test mode it lists what is missing,
+   grouped, each with how to fix it. This is your to-do list for going live (docs/go_live.md).
+2. **Settings -> Before automation:** enter your old first-reply time and reply rate, then open
+   **Analytics**: "Before and now" appears at the top.
+3. **Notifications on your phone:**
+   - Browsers allow them only on https: use the ngrok address on the office PC, or the server.
+   - Open the dashboard on your phone and install it (Android: menu -> Install app; iPhone:
+     Share -> Add to Home Screen).
+   - Then **You -> Turn on for this device**, and **Send me a test**.
+4. **Guides:** give `docs/guide_salesperson.md` to the salespeople.
+
+### Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| "This browser can't show notifications" | Use Chrome, Edge, Firefox or Samsung Internet; on iPhone, add to the Home Screen first (iOS 16.4+) |
+| No "Turn on" button, or nothing happens | The page must be on https (not http://192.168...); notifications must not be blocked in the site settings |
+| The test says push "failed: push service answered 403" | The server's clock may be wrong (the signature has a time); check the server's time |
+| A device shows an error | Turn it off and on again on that device |
+| The checklist says "not as this server" | DASHBOARD_URL points somewhere else (an old ngrok address?) |
+
+### Your actions
+Follow **[docs/go_live.md](go_live.md)**, starting with Meta's approvals.
+
+### Next
+The build side is complete. Next is your go-live (docs/go_live.md) and a 2-week pilot; then the
+next phase in docs/limitations_and_next_phase.md (the model choice on your messages, several
+businesses, voice notes).

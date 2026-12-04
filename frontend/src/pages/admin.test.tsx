@@ -324,3 +324,56 @@ describe("Running it (Week 11)", () => {
     expect(screen.getByText("System")).toBeInTheDocument();
   });
 });
+
+describe("Go-live readiness (Week 12)", () => {
+  it("runs the go-live checklist and groups what to fix", async () => {
+    const user = userEvent.setup();
+    serve({
+      "GET /api/auth/me": person("admin"),
+      "GET /api/system/golive": {
+        ready: false,
+        checked_at: "2026-12-06T10:00:00Z",
+        counts: { ok: 1, warn: 0, bad: 1, skip: 0 },
+        items: [
+          { area: "Meta", key: "templates", label: "WhatsApp templates", status: "bad", detail: 'Lead form welcome uses "lead_form_welcome", which Meta has not approved (PENDING).', fix: "Settings -> WhatsApp templates." },
+          { area: "Server", key: "reachable", label: "Reachable from the internet", status: "ok", detail: "https://desk.shop.in answers as this server", fix: "" },
+        ],
+      },
+    });
+    wrapAt("/settings/go-live", "/settings/:section?", <Settings />);
+    await user.click(await screen.findByRole("button", { name: "Run the checks" }));
+    expect(await screen.findByTestId("golive-verdict")).toHaveTextContent("Not ready yet: 1 to fix.");
+    const meta = screen.getByRole("list", { name: "Meta" });
+    expect(meta).toHaveTextContent("WhatsApp templates - Fix this");
+    expect(meta).toHaveTextContent("Settings -> WhatsApp templates.");
+    expect(screen.getByRole("list", { name: "Server" })).not.toHaveTextContent("Settings ->");
+  });
+
+  it("saves the figures from before automation", async () => {
+    const user = userEvent.setup();
+    const empty = { measured_from: null, measured_to: null, first_response_minutes: null, reply_rate_pct: null, conversion_pct: null, cost_per_qualified_lead_inr: null, leads_per_month: null, notes: "" };
+    const calls = serve({
+      "GET /api/auth/me": person("admin"),
+      "GET /api/settings/baseline": empty,
+      "PUT /api/settings/baseline": (_u: string, init?: RequestInit) => JSON.parse(String(init?.body)),
+    });
+    wrapAt("/settings/before", "/settings/:section?", <Settings />);
+    await user.type(await screen.findByLabelText("Median first reply (minutes)"), "180");
+    await user.type(screen.getByLabelText("Leads who buy (%)"), "4.5");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ ...empty, first_response_minutes: 180, conversion_pct: 4.5 });
+  });
+
+  it("explains how to get notifications on a phone that can't show them here", async () => {
+    serve({
+      "GET /api/auth/me": person("salesperson"),
+      "GET /api/me/alerts": { email_on: true, push_on: true, telegram_chat_id: "", kinds: [], email: "ravi@shop.in", mode: "log", channels: [] },
+      "GET /api/me/push": { public_key: "BKey", devices: [{ subscription_id: "d1", label: "Chrome on Android", created_at: "2026-12-05T10:00:00Z", last_ok_at: null, last_error: null }] },
+    });
+    wrap(<Account />);
+    expect(await screen.findByText(/This browser can't show notifications/)).toBeInTheDocument(); // jsdom has no push
+    expect(await screen.findByRole("list", { name: "Your devices" })).toHaveTextContent("Chrome on Android");
+    expect(screen.getByLabelText(/Notifications on my phones and computers/)).toBeChecked();
+  });
+});

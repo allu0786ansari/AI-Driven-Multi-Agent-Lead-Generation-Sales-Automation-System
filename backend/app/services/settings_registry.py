@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.analytics.baseline import SECTION as BASELINE
 from app.catalog.links import SECTION as CONTENT_LINKS
 from app.nurture.config import SECTION as NURTURE
 from app.ops.retention import SECTION as RETENTION
@@ -22,5 +23,6 @@ SETTINGS = SettingsRegistry(
         ALERTS,
         CONTENT_LINKS,
         RETENTION,
+        BASELINE,
     ]
 )

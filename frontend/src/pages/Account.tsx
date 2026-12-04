@@ -8,6 +8,7 @@ import { Button, ErrorNote, Field, Input, PageHeader, Spinner } from "../compone
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { dateTime } from "../lib/format";
+import { currentEndpoint, support, turnOn, type PushInfo } from "../lib/push";
 import type { AlertKind, AlertPrefs } from "../lib/types";
 import { ALERT_KIND_LABEL } from "./SettingsAdmin";
 
@@ -161,7 +162,7 @@ function MyAlerts() {
   }, [remote.data]);
   const save = useMutation({
     mutationFn: (p: AlertPrefs) =>
-      api<AlertPrefs>("/api/me/alerts", { method: "PUT", json: { email_on: p.email_on, telegram_chat_id: p.telegram_chat_id, kinds: p.kinds } }),
+      api<AlertPrefs>("/api/me/alerts", { method: "PUT", json: { email_on: p.email_on, push_on: p.push_on, telegram_chat_id: p.telegram_chat_id, kinds: p.kinds } }),
     onSuccess: (p) => {
       qc.setQueryData(["me", "alerts"], p);
       toast.show("Saved.");
@@ -184,6 +185,10 @@ function MyAlerts() {
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" className="size-4" checked={v.email_on} onChange={(e) => setV({ ...v, email_on: e.target.checked })} />
           Email me at <span className="font-medium">{v.email}</span>
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" className="size-4" checked={v.push_on} onChange={(e) => setV({ ...v, push_on: e.target.checked })} />
+          Notifications on my phones and computers (turn them on per device below)
         </label>
         <Field
           label="Telegram chat ID"
@@ -225,13 +230,90 @@ function MyAlerts() {
       {test.data && (
         <ul className="mt-3 text-sm text-ink-2">
           {test.data.map((r) => (
-            <li key={r.channel}>
-              {r.channel === "email" ? "Email" : "Telegram"}: <span className={r.result === "failed" ? "text-danger" : ""}>{RESULT[r.result]}</span>
+            <li key={r.channel + r.result + (r.error ?? "")}>
+              {CHANNEL[r.channel] ?? r.channel}: <span className={r.result === "failed" ? "text-danger" : ""}>{RESULT[r.result]}</span>
               {r.error && r.result === "failed" ? ` (${r.error})` : ""}
             </li>
           ))}
         </ul>
       )}
+      <ThisDevice />
     </section>
+  );
+}
+
+const CHANNEL: Record<string, string> = { email: "Email", telegram: "Telegram", push: "Notification" };
+
+/** Week 12: notifications on this phone or computer, and the list of your devices. */
+function ThisDevice() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const info = useQuery({ queryKey: ["me", "push"], queryFn: () => api<PushInfo>("/api/me/push") });
+  const here = useQuery({ queryKey: ["me", "push", "here"], queryFn: currentEndpoint });
+  const on = useMutation({
+    mutationFn: () => turnOn(info.data!.public_key),
+    onSuccess: (d) => {
+      qc.setQueryData(["me", "push"], d);
+      qc.invalidateQueries({ queryKey: ["me", "push", "here"] });
+      toast.show("Notifications are on for this device.");
+    },
+  });
+  const off = useMutation({
+    mutationFn: async (id: string) => {
+      const d = await api<PushInfo>(`/api/me/push/${id}`, { method: "DELETE" });
+      return d;
+    },
+    onSuccess: (d) => {
+      qc.setQueryData(["me", "push"], d);
+      qc.invalidateQueries({ queryKey: ["me", "push", "here"] });
+    },
+  });
+  const state = support();
+  const devices = info.data?.devices ?? [];
+  return (
+    <div className="mt-8 max-w-xl">
+      <h3 className="text-sm font-semibold">Notifications on this device</h3>
+      {state === "needs-install" ? (
+        <p className="mt-1 text-sm text-ink-2">
+          On iPhone: tap Share, then <span className="font-medium">Add to Home Screen</span>, open Lead desk from there, and come back to this
+          page.
+        </p>
+      ) : state === "unsupported" ? (
+        <p className="mt-1 text-sm text-ink-2">This browser can't show notifications. Chrome, Edge, Firefox or Samsung Internet can.</p>
+      ) : state === "blocked" ? (
+        <p className="mt-1 text-sm text-ink-2">Notifications are blocked for this site. Allow them in the browser's site settings, then reload.</p>
+      ) : (
+        <>
+          <p className="mt-1 text-sm text-ink-2">
+            Your alerts pop up on this phone or computer, even when the dashboard is closed. Tap one to open the lead.
+          </p>
+          <Button className="mt-3" disabled={!info.data || !!here.data} busy={on.isPending} onClick={() => on.mutate()}>
+            {here.data ? "On for this device" : "Turn on for this device"}
+          </Button>
+        </>
+      )}
+      {on.isError && (
+        <div className="mt-3">
+          <ErrorNote error={on.error} />
+        </div>
+      )}
+      {devices.length > 0 && (
+        <ul aria-label="Your devices" className="mt-4 divide-y divide-rule rounded-md border border-rule text-sm">
+          {devices.map((d) => (
+            <li key={d.subscription_id} className="flex items-center justify-between gap-3 px-3 py-2">
+              <span className="min-w-0">
+                <span className="font-medium">{d.label || "A device"}</span>
+                <span className="block text-xs text-ink-3">
+                  {d.last_error ? <span className="text-danger">{d.last_error}</span> : d.last_ok_at ? `Last alert ${dateTime(d.last_ok_at)}` : `Added ${dateTime(d.created_at)}`}
+                </span>
+              </span>
+              <Button busy={off.isPending && off.variables === d.subscription_id} onClick={() => off.mutate(d.subscription_id)}>
+                Turn off
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

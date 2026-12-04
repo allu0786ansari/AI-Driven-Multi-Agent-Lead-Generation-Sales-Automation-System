@@ -54,8 +54,12 @@ the App Dashboard, set one callback URL per object - see DECISIONS D-001:
   `401 Invalid signature` and nothing is stored.
 - The Page must also be subscribed to the app (Page-level subscription for
   `leadgen`, `feed`, `messages`), otherwise no Page events arrive.
-- Check deliveries: log in at `http://127.0.0.1:8000/docs`, authorize, and
-  call `GET /api/events`.
+- The app must also be subscribed to the WhatsApp Business Account, once:
+  `POST https://graph.facebook.com/v25.0/<WABA ID>/subscribed_apps` with the
+  WhatsApp token (Graph API Explorer works). Without it no WhatsApp messages
+  arrive.
+- Check deliveries on the dashboard's **Activity** page. Week 12: Settings ->
+  **Go-live checklist** checks all of the above for you (docs/go_live.md).
 
 ## 4. WhatsApp message templates (submit for approval now)
 

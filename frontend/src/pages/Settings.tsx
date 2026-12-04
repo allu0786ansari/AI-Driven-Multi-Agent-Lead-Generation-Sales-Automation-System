@@ -60,6 +60,8 @@ export const SECTIONS: { key: string; label: string; render: () => ReactNode }[]
   { key: "alerts", label: "Who gets alerts", render: () => <AlertRouting /> },
   { key: "links", label: "Post and ad links", render: () => <ContentLinks /> },
   { key: "customer-data", label: "Customer data", render: () => <CustomerData /> },
+  { key: "before", label: "Before automation", render: () => <Baseline /> },
+  { key: "go-live", label: "Go-live checklist", render: () => <GoLive /> },
   { key: "system", label: "System", render: () => <System /> },
 ];
 
@@ -799,6 +801,163 @@ function CustomerData() {
           </div>
           {save.isError && <ErrorNote error={save.error} />}
         </form>
+      )}
+    </Block>
+  );
+}
+
+type BaselineFigures = {
+  measured_from: string | null;
+  measured_to: string | null;
+  first_response_minutes: number | null;
+  reply_rate_pct: number | null;
+  conversion_pct: number | null;
+  cost_per_qualified_lead_inr: number | null;
+  leads_per_month: number | null;
+  notes: string;
+};
+
+const BASELINE_FIELDS: { key: keyof BaselineFigures; label: string; hint: string; max: number }[] = [
+  { key: "first_response_minutes", label: "Median first reply (minutes)", hint: "How long a new enquiry usually waited for an answer.", max: 20160 },
+  { key: "reply_rate_pct", label: "Leads who reply (%)", hint: "Of the people you contacted, how many answered.", max: 100 },
+  { key: "conversion_pct", label: "Leads who buy (%)", hint: "Of all enquiries, how many bought.", max: 100 },
+  { key: "cost_per_qualified_lead_inr", label: "Messaging cost per serious lead (₹)", hint: "If you know it.", max: 1000000 },
+  { key: "leads_per_month", label: "Leads per month", hint: "Enquiries in a typical month.", max: 1000000 },
+];
+
+/** Week 12: the figures from before the lead desk, so Analytics can show what changed (D-068). */
+function Baseline() {
+  const editable = useAuth().can("settings.manage");
+  const qc = useQueryClient();
+  const toast = useToast();
+  const remote = useQuery({ queryKey: ["settings", "baseline"], queryFn: () => api<BaselineFigures>("/api/settings/baseline") });
+  const [form, setForm] = useState<BaselineFigures | null>(null);
+  useEffect(() => {
+    if (remote.data) setForm(remote.data);
+  }, [remote.data]);
+  const save = useMutation({
+    mutationFn: () => api<BaselineFigures>("/api/settings/baseline", { method: "PUT", json: form }),
+    onSuccess: (d) => {
+      qc.setQueryData(["settings", "baseline"], d);
+      qc.invalidateQueries({ queryKey: ["analytics"] });
+      toast.show("Saved. Analytics now shows Before and now.");
+    },
+  });
+  const num = (v: string) => (v.trim() === "" ? null : Number(v));
+  return (
+    <Block
+      editable={editable}
+      title="Before automation"
+      intro="What you measured before the lead desk (the proposal's Phase 0). Analytics shows these next to the same figures now. Leave out what you don't know."
+    >
+      {!form ? (
+        <Spinner />
+      ) : (
+        <form
+          className="flex max-w-xl flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate();
+          }}
+        >
+          <div className="flex flex-wrap gap-4">
+            <Field label="Measured from" htmlFor="b-from">
+              <Input id="b-from" type="date" value={form.measured_from ?? ""} onChange={(e) => setForm({ ...form, measured_from: e.target.value || null })} className="h-9 w-44" />
+            </Field>
+            <Field label="to" htmlFor="b-to">
+              <Input id="b-to" type="date" value={form.measured_to ?? ""} onChange={(e) => setForm({ ...form, measured_to: e.target.value || null })} className="h-9 w-44" />
+            </Field>
+          </div>
+          {BASELINE_FIELDS.map((f) => (
+            <Field key={f.key} label={f.label} htmlFor={`b-${f.key}`} hint={f.hint}>
+              <Input
+                id={`b-${f.key}`}
+                type="number"
+                min={0}
+                max={f.max}
+                step="any"
+                value={form[f.key] == null ? "" : String(form[f.key])}
+                onChange={(e) => setForm({ ...form, [f.key]: num(e.target.value) })}
+                className="h-9 w-36"
+              />
+            </Field>
+          ))}
+          <Field label="Notes" htmlFor="b-notes" hint="Where the figures came from, e.g. the September register.">
+            <Input id="b-notes" maxLength={1000} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+          </Field>
+          <div>
+            <Button tone="primary" type="submit" busy={save.isPending}>
+              Save
+            </Button>
+          </div>
+          {save.isError && <ErrorNote error={save.error} />}
+        </form>
+      )}
+    </Block>
+  );
+}
+
+type GoLiveItem = { area: string; key: string; label: string; status: "ok" | "warn" | "bad" | "skip"; detail: string; fix: string };
+type GoLiveResult = { ready: boolean; checked_at: string; counts: Record<string, number>; items: GoLiveItem[] };
+
+const GO_COLOR: Record<GoLiveItem["status"], string> = { ok: "var(--ok)", warn: "var(--warm)", bad: "var(--danger)", skip: "var(--ink-3)" };
+const GO_WORD: Record<GoLiveItem["status"], string> = { ok: "OK", warn: "Look at this", bad: "Fix this", skip: "Not used" };
+
+/** Week 12: is this installation ready for real customers? (D-067; docs/go_live.md) */
+function GoLive() {
+  const { can } = useAuth();
+  const run = useMutation({ mutationFn: () => api<GoLiveResult>("/api/system/golive") });
+  const r = run.data;
+  const areas = r ? [...new Set(r.items.map((i) => i.area))] : [];
+  return (
+    <Block
+      title="Go-live checklist"
+      intro="Checks the real things: your https address from outside, the Meta connection and templates, the AI model's speed, alerts, backups and your business setup. Run it before real customers, and after any change. The guide: docs/go_live.md."
+    >
+      {!can("system.view") ? (
+        <p className="text-sm text-ink-2">Only admins can run it.</p>
+      ) : (
+        <div className="flex max-w-3xl flex-col gap-5">
+          <div>
+            <Button tone="primary" busy={run.isPending} onClick={() => run.mutate()}>
+              {r ? "Check again" : "Run the checks"}
+            </Button>
+            {run.isPending && <span className="ml-3 text-sm text-ink-3">Takes a few seconds: it calls Meta and the AI model.</span>}
+          </div>
+          {run.isError && <ErrorNote error={run.error} />}
+          {r && (
+            <>
+              <p className="text-sm font-semibold" data-testid="golive-verdict" style={{ color: r.ready ? "var(--ok)" : "var(--danger)" }}>
+                {r.ready ? "Ready for real customers." : `Not ready yet: ${r.counts.bad} to fix.`}{" "}
+                <span className="font-normal text-ink-3">
+                  {r.counts.ok} OK, {r.counts.warn} to look at, {r.counts.skip} not used.
+                </span>
+              </p>
+              {areas.map((area) => (
+                <div key={area}>
+                  <h3 className="text-sm font-semibold">{area}</h3>
+                  <ul aria-label={area} className="mt-2 divide-y divide-rule rounded-md border border-rule">
+                    {r.items
+                      .filter((i) => i.area === area)
+                      .map((i) => (
+                        <li key={i.key} data-item={i.key} className="grid grid-cols-[1.25rem_1fr] gap-2 px-3 py-2.5 text-sm">
+                          <span aria-hidden className="mt-1.5 size-2.5 rounded-full" style={{ background: GO_COLOR[i.status] }} />
+                          <div className="min-w-0">
+                            <p>
+                              <span className="font-medium">{i.label}</span>
+                              <span className="sr-only"> - {GO_WORD[i.status]}</span>
+                              <span className="text-ink-2"> - {i.detail}</span>
+                            </p>
+                            {i.fix && i.status !== "ok" && <p className="mt-0.5 text-xs text-ink-3">{i.fix}</p>}
+                          </div>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
       )}
     </Block>
   );

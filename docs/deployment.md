@@ -139,6 +139,19 @@ also get it by email every week. Keep those emails.
 
 ---
 
+## Phone notifications (Week 12)
+
+Nothing to set up on the server: each salesperson opens the dashboard on their phone and turns
+notifications on (docs/guide_salesperson.md). Two conditions:
+- The dashboard must be on **https** (the cloud server, or the ngrok address on the office PC):
+  browsers allow notifications only there.
+- **iPhone:** iOS 16.4 or later, and the dashboard added to the Home Screen first.
+
+The server sends them to Google's, Apple's, Mozilla's or Microsoft's push service, so the
+firewall must allow outgoing https (it does by default).
+
+---
+
 ## Knowing when it stops
 
 1. **Uptime monitor (heartbeat).** Make a free check at healthchecks.io (or Uptime Kuma, Better

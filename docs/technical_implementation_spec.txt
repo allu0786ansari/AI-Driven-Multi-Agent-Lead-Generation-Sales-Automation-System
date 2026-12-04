@@ -1,9 +1,25 @@
 TECHNICAL IMPLEMENTATION SPECIFICATION
 AI-Driven Multi-Agent Lead Generation & Sales Automation System
 ==================================================================
-Revision 13 - 5 December 2026 (Week 11 build - production: deployment,
-hardening, off-site backups, monitoring, retention)
+Revision 14 - 6 December 2026 (Week 12 build - go-live readiness: phone
+app with push notifications, go-live checklist, before/after comparison)
 (Companion document to: project_proposal_ai_lead_gen_agent.txt)
+
+
+REVISION 14 NOTES (Week 12 build - see docs/DECISIONS.md D-066 to D-068,
+docs/go_live.md)
+----------------------------------------------------------------
+- Section 1: the dashboard is an installable web app (manifest, service
+  worker); push notifications (RFC 8291/8292, no extra library);
+  GoLiveCheck; BaselineComparison.
+- Section 3.2: GET/POST /api/me/push, DELETE /api/me/push/{id};
+  /api/me/alerts adds push_on and push test results;
+  GET /api/system/golive; GET/PUT /api/settings/baseline;
+  /api/analytics/summary adds "baseline".
+- Section 4.22 (new): push_subscriptions; alert_preferences.push_on
+  (migration 0012). notification_deliveries.channel adds "push".
+- Section 5: Week 12 done; production readiness complete.
+- Section 11: push endpoints limited to the browsers' push services.
 
 
 REVISION 13 NOTES (Week 11 build - see docs/DECISIONS.md D-058 to D-064,
@@ -294,6 +310,10 @@ Code design (Rev 9):   Layered: app/domain (roles, permissions, Principal,
                        Rev 12: AuditChain (hash-chained audit log);
                        analytics query classes; worker checkpoint
                        before the model call (D-054 - D-056).
+                       Rev 14: installable web app (manifest, service
+                       worker /sw.js); Web Push (RFC 8291 aes128gcm, RFC
+                       8292 VAPID) as an alert channel; GoLiveCheck;
+                       BaselineComparison (D-066 - D-068).
                        Rev 13: app/ops - SystemHealth, OffsiteTarget
                        (folder / S3 via boto3), OpsJobs, RetentionPolicy;
                        SecurityMiddleware (D-058 - D-061).
@@ -533,6 +553,27 @@ Logging:               Structured JSON logs with a per-lead trace ID;
       - {max_open_leads (default 15), work_from_hour (10),
         work_until_hour (19)}; every change is audited
 
+  GET  /api/system/golive                 (Rev 14, D-067, system.view)
+      - {ready, checked_at, counts {ok, warn, bad, skip}, items: [{area,
+        key, label, status ok|warn|bad|skip, detail, fix}]}; areas:
+        Server, Meta, AI model, Alerts, Backups and monitoring, Your
+        business. Calls the public address, Meta and the model.
+  GET/PUT /api/settings/baseline          (Rev 14, D-068)
+      - {measured_from, measured_to, first_response_minutes,
+        reply_rate_pct, conversion_pct, cost_per_qualified_lead_inr,
+        leads_per_month, notes}, all optional. /api/analytics/summary
+        adds baseline: null | {measured_from, measured_to, notes, rows:
+        [{key, label, before, now, better}]}
+  GET  /api/me/push                       (Rev 14, D-066, notifications)
+      - {public_key (VAPID, for pushManager.subscribe), devices:
+        [{subscription_id, label, created_at, last_ok_at, last_error}]}
+  POST /api/me/push
+      - {endpoint, keys {p256dh, auth}, label}: turn notifications on for
+        this device; idempotent by endpoint; 422 unless the endpoint is a
+        browser push service over https; at most 10 devices
+  DELETE /api/me/push/{subscription_id}   - your own devices only (404)
+  /api/me/alerts adds push_on (default true); the test button adds one
+  result per device ("push").
   GET  /api/system/status?deep=           (Rev 13, D-059, system.view)
       - {status ok|degraded|down, version, env, started_at, checks: [{key,
         label, status ok|warn|bad|off, detail}], setup: [{level, key,
@@ -1041,6 +1082,13 @@ BusinessScopedRepository, which applies the filter to every query.
   now carry "jti". notifications.kind adds "system" (lead_id empty, to
   every active admin).
 
+4.22 push_subscriptions (Rev 14, D-066, migration 0012)
+  subscription_id, business_id, user_id, endpoint (unique), p256dh,
+  auth, label ("Chrome on Android"), created_at, last_ok_at, last_error.
+  alert_preferences gains push_on (default true). Deliveries on channel
+  "push" have the subscription_id as address. The VAPID key pair is in
+  system_status ("web_push_vapid"), so it is in backups.
+
 4.8 note (Rev 11): business_settings keys add "messaging", "templates",
   "rates", "alerts", "assignment" (Week 8); the business name stays on
   the businesses row.
@@ -1186,9 +1234,14 @@ Week 11 - Deploy and harden                        (done, Rev 13)
   - Customer data retention (D-061); exact dependency versions and
     vulnerability scanning (D-064)
   - Load test with a slow model (scripts/loadtest.py, RUNLOG Week 11)
-Week 12 - Go-live readiness
-  - Go-live checker (Meta, server, model), installable phone app with
-    push alerts, before/after comparison with the baseline, guides
+Week 12 - Go-live readiness                        (done, Rev 14)
+  - Installable phone app with push notifications (D-066)
+  - Go-live checklist: server, Meta, model, alerts, backups, business
+    (D-067); guides: docs/go_live.md, guide_salesperson.md,
+    guide_admin.md
+  - Before and now: baseline figures next to the period's (D-068)
+  Build side complete; what is left is the business's own steps
+  (docs/go_live.md).
 
 
 6. NOTES ON PRODUCTION MIGRATION (kept in sync with proposal Section 6)
@@ -1469,6 +1522,10 @@ Instagram / Facebook
 - Drills (Rev 12, D-057): every API route is called signed-out (401),
   as a salesperson (403 unless on an explicit list) and as an admin;
   a second business sees 404 for everything of the first.
+- Push notifications (Rev 14, D-066): encrypted end to end to the
+  device (RFC 8291) and signed (RFC 8292); subscriptions only to the
+  browsers' push services over https (no server-side requests to other
+  addresses); unsubscribed devices are forgotten.
 - HTTP hardening (Rev 13, D-058): strict Content-Security-Policy (no
   inline script or style), HSTS, nosniff, frame denial, no-store on the
   API; bodies over 5 MB refused; API docs off in production.

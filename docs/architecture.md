@@ -148,6 +148,9 @@ people and the worker act at once (D-055):
 | `OpsJobs` (`ops/jobs.py`) | The periodic jobs (off-site, error alerts, uptime ping, retention, audit check, weekly fingerprint), each with its interval; called by the worker after every round. |
 | `worker/heartbeat.py` | When the worker last made progress (each event, each round). |
 | `deploy/` | Caddy + compose for a server, `install.sh`, `update.py` with rollback (D-062). |
+| `GoLiveCheck` (`ops/golive.py`, Week 12) | The go-live checklist: one method per area (server, Meta, model, alerts, operations, business), each adding `Item`s; HTTP, certificate, SMTP and model are injectable for tests (D-067). |
+| `PushAlertSender`, `PushDevices`, `alerts/webpush.py` (Week 12) | Push as a fourth alert channel next to email and Telegram; the devices per person; RFC 8291/8292 (D-066). |
+| `BaselineComparison` (`analytics/queries.py`, Week 12) | A `Section` putting the "before" figures next to the period's (D-068). |
 
 ## Still function-style, on purpose (review, Week 10)
 
@@ -174,5 +177,6 @@ interchangeable versions of one of them (for example a second nurture strategy).
 | 9 (done) | Messaging channels behind `MessagingChannel`; business settings as typed `SettingsSection`s with one API; alert routing and sign-in lockout as services |
 | 10 (done) | Analytics as query classes; audit chain as `AuditChain`; concurrency rules; review of what is still function-style (above) |
 | 11 (done) | Operations as classes: `SystemHealth`, `OffsiteTarget`, `OpsJobs`, `RetentionPolicy` (above) |
+| 12 (done) | `GoLiveCheck`, push as an `AlertSender` with `PushDevices`, `BaselineComparison` as an analytics `Section` |
 
 Older modules keep working while this happens; they move when a week's feature touches them.

@@ -14,7 +14,7 @@ from datetime import timedelta
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.alerts.senders import AlertSendError, get_alert_senders
+from app.alerts.senders import AlertSendError, PushAlertSender, get_alert_senders
 from app.config import get_settings
 from app.db.base import utcnow
 from app.db.enums import NotificationKind, NotificationStatus
@@ -186,7 +186,7 @@ def _deliver_one(notification_id: str) -> str:
             if d.status != NotificationStatus.QUEUED or d.next_attempt_at > now:
                 continue
             d.attempts += 1
-            if not live:
+            if not live and d.channel != "push":  # push reaches only the team's own devices (Week 12)
                 log.warning(
                     "ALERT to %s %s | %s | %s",
                     d.channel,
@@ -201,7 +201,12 @@ def _deliver_one(notification_id: str) -> str:
                 d.status, d.error = NotificationStatus.FAILED, f"{d.channel} alerts are not set up"
                 continue
             try:
-                sender.send(d.address, note.title, note.body)
+                if isinstance(sender, PushAlertSender):  # same transaction: no second writer (SQLite)
+                    error = sender.send_in(s, d.address, note.title, note.body)
+                    if error:
+                        raise AlertSendError(error)
+                else:
+                    sender.send(d.address, note.title, note.body)
                 d.status, d.sent_at, d.error = NotificationStatus.SENT, now, None
             except AlertSendError as exc:
                 d.error = str(exc)[:1000]

@@ -501,6 +501,52 @@ test("week 11: system status, customer data, and a strict content security polic
   expect(violations).toEqual([]);
 });
 
+test("week 12: installable app, notifications on this device, before and now, go-live checklist", async ({ page, context }) => {
+  await context.grantPermissions(["notifications"]);
+  // The test browser can't reach Google's push service: stand in for it with a real P-256 key pair.
+  await page.addInitScript(() => {
+    const b64u = (buf: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    PushManager.prototype.getSubscription = async () => null;
+    PushManager.prototype.subscribe = async function () {
+      const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+      const raw = await crypto.subtle.exportKey("raw", pair.publicKey);
+      const auth = crypto.getRandomValues(new Uint8Array(16)).buffer;
+      const json = { endpoint: "https://fcm.googleapis.com/fcm/send/e2e-test-device", keys: { p256dh: b64u(raw), auth: b64u(auth) } };
+      return { endpoint: json.endpoint, toJSON: () => json } as unknown as PushSubscription;
+    };
+  });
+  await signIn(page);
+  // Installable: manifest, icons and the service worker that shows notifications.
+  const manifest = await (await page.request.get("/manifest.webmanifest")).json();
+  expect(manifest.display).toBe("standalone");
+  expect((await page.request.get(manifest.icons[1].src)).headers()["content-type"]).toBe("image/png");
+  const scope = await page.evaluate(async () => (await navigator.serviceWorker.ready).scope);
+  expect(scope).toMatch(/\/$/);
+
+  const nav = page.getByRole("navigation", { name: "Main" }).first();
+  await page.goto("/account");
+  await page.getByRole("button", { name: "Turn on for this device" }).click();
+  await expect(page.getByRole("list", { name: "Your devices" })).toContainText(/Chrome on (Linux|Windows|Mac)/);
+  await page.screenshot({ path: `${SHOTS}/30-notifications.png`, fullPage: true });
+
+  await page.goto("/settings/before");
+  await page.getByLabel("Median first reply (minutes)").fill("180");
+  await page.getByLabel("Leads who reply (%)").fill("20");
+  await page.getByRole("button", { name: "Save" }).click();
+  await nav.getByRole("link", { name: "Analytics" }).click();
+  const table = page.getByRole("table", { name: "Before and now" });
+  await expect(table).toContainText("Median first response (minutes)");
+  await expect(table.getByRole("row").nth(1)).toContainText("Better");
+  await page.screenshot({ path: `${SHOTS}/31-before-and-now.png`, fullPage: true });
+
+  await page.goto("/settings/go-live");
+  await page.getByRole("button", { name: "Run the checks" }).click();
+  await expect(page.getByTestId("golive-verdict")).toContainText("Not ready yet", { timeout: 30_000 });
+  await expect(page.getByRole("list", { name: "Meta" })).toContainText("Connected to Meta - Fix this");
+  await expect(page.getByRole("list", { name: "Your business" })).toContainText("Figures from before - OK");
+  await page.screenshot({ path: `${SHOTS}/32-go-live.png`, fullPage: true });
+});
+
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 

@@ -553,6 +553,18 @@ Paths such as `C:\lead-desk\backend` become `~/lead-desk/backend` (or wherever y
 
 ## How this guide was checked
 
+**On real Windows, on every change.** The project's GitHub checks include a "windows" job. It runs
+steps 2-9 of this guide on a Windows machine, in Windows PowerShell 5.1, with Python 3.13, 3.14 and
+3.15, and every run gives:
+- the install from `requirements-dev.lock`, with `pip check` clean;
+- the database, the account and the catalog;
+- `577 passed` (backend), `69 passed` (dashboard) and the build;
+- 8 demo customers and `16 passed` (browser tests).
+
+The only stand-in is Notepad: the three `.env` edits are made by a script.
+
+**By hand, from the zip:**
+
 On 4 December 2026, this file was followed command by command, in order, on a clean Linux machine:
 - from a zip of the repository, extracted into an empty folder;
 - with Python 3.13, Node.js 22 and new, empty `.venv` and `node_modules` folders;
@@ -562,7 +574,7 @@ On 4 December 2026, this file was followed command by command, in order, on a cl
 **Results, in both runs:**
 - all 12 database versions applied;
 - the account and the 8 products created;
-- `576 passed` (backend), `69 passed` (dashboard), and the build OK;
+- `576 passed` (backend; 577 since the Windows fix), `69 passed` (dashboard), and the build OK;
 - the server started, and the demo loaded 8 customers;
 - the air-fryer question was answered as shown in step 10;
 - `16 passed` (browser tests);
@@ -579,12 +591,11 @@ image could not be built. Two checks cover it instead:
 - Building the image and running it is tested on every change by the project's GitHub checks (the
   "docker" job).
 
-**What could not be run on Linux:**
+**What could not be run on Linux** (the Windows job above covers Windows PowerShell 5.1 and the
+Windows install):
 - the Windows installers;
 - Notepad (the same three lines were changed with a text editor);
-- Windows PowerShell 5.1;
 - `npx playwright install` (that machine already had Chromium; on a normal computer it downloads,
   as it does in the project's GitHub checks);
 - the Ollama option.
 
-The commands use only what Windows PowerShell 5.1 supports.

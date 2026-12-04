@@ -10,12 +10,13 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.orm import Session
 
 from app.db.base import utcnow
 from app.db.enums import Channel, Direction, LeadStatus, PricingCategory, Sender
 from app.db.models import Lead, LeadActivity, Message, User
+from app.domain.errors import Conflict
 from app.domain.principal import Principal
 from app.messaging.channels import CHANNELS, ReplyOption
 from app.messaging.send_gate import OutboundContent, SendResult, queue_message, wrote_after_opt_out
@@ -57,6 +58,16 @@ def set_status(session: Session, lead: Lead, status: LeadStatus, actor: str | Pr
     if lead.status == status:
         return
     old = lead.status
+    # Only if the status is still the one the caller saw (D-055): two people marking the same
+    # sale at once must not record it - or credit it - twice.
+    changed = session.execute(
+        update(Lead)
+        .where(Lead.lead_id == lead.lead_id, Lead.status == old)
+        .values(status=status)
+        .execution_options(synchronize_session=False)
+    ).rowcount
+    if changed != 1:
+        raise Conflict("Someone else changed this lead's status just now. Reload to see it.")
     record(session, lead, actor, "status", old=old, new=status, owner=lead.assigned_user_id)
     lead.status = status
     if status in CLOSED_STATUSES:

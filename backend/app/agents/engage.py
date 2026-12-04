@@ -47,6 +47,7 @@ from app.agents.responder import ReplyOutcome, fallback_reply, generate_product_
 from app.alerts.notify import notify
 from app.catalog.links import apply_link, linked_product
 from app.db.base import utcnow
+from app.db.checkpoint import checkpoint
 from app.db.enums import Channel, Direction, EventStatus, NotificationKind, OptInSource, Sender
 from app.db.models import Lead, Message
 from app.leads.service import record
@@ -191,6 +192,8 @@ def respond_to_message(session: Session, capture: CaptureResult, channel: str) -
         and may_ask_opt_in(lead, channel)
         and get_nurture_config(session, lead.business_id).enabled
     )
+    # The model may take a while: save the message first, so no lock is held meanwhile (D-055).
+    checkpoint(session)
     outcome = generate_product_reply(
         session,
         lead,
@@ -200,6 +203,10 @@ def respond_to_message(session: Session, capture: CaptureResult, channel: str) -
         next_question=question,
         retrieved=retrieved,
     )
+    session.refresh(lead)  # read again: a person may have taken over while the model was writing
+    if lead.is_human_takeover:
+        process_message(session, lead, text or "", outcome.extracted, outcome.hits)
+        return HandlerResult(note="a person took over while the reply was being written; not sent")
     q = process_message(session, lead, text or "", outcome.extracted, outcome.hits)
     if outcome.language and not lead.language:
         lead.language = outcome.language

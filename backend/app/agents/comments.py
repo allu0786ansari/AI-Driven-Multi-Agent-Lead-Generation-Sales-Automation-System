@@ -25,6 +25,7 @@ from app.agents.engage import hand_off
 from app.agents.responder import generate_product_reply, retrieve_for_message
 from app.catalog.links import apply_link, linked_product
 from app.config import get_settings
+from app.db.checkpoint import checkpoint
 from app.db.enums import CommentIntent, EventStatus, Sender
 from app.integrations.errors import ExternalAPIError
 from app.integrations.factory import get_meta_messaging
@@ -171,11 +172,16 @@ def handle_comment(session: Session, business_id: str, info: CommentInfo) -> Han
         prefix += f" [post {info.post_id or '?'} has no linked product]"
     retrieved = retrieve_for_message(session, lead.business_id, query, lead.product_interest)
     question = preview_next_question(session, lead, info.text, retrieved[0])
+    checkpoint(session)  # no lock held while the model writes (D-055)
     outcome = generate_product_reply(
         session, lead, info.text, capture.message.message_id,
         channel_label="Instagram" if info.channel == "instagram" else "Facebook",
         situation="private_reply", next_question=question, retrieved=retrieved,
     )  # fmt: skip
+    session.refresh(lead)
+    if lead.is_human_takeover:
+        process_message(session, lead, info.text, outcome.extracted, outcome.hits)
+        return HandlerResult(note=f"{prefix}: a person took over while the reply was being written; not sent")
     q = process_message(session, lead, info.text, outcome.extracted, outcome.hits)
     if outcome.source == "holding":
         decision = private(GENERIC_PRIVATE_REPLY, Sender.SYSTEM)

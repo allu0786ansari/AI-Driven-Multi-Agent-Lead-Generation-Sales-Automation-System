@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
 
 from app.auth.security import PasswordPolicyError
 from app.domain.errors import AuthenticationFailed, DomainError, TooManyAttempts
@@ -21,6 +22,19 @@ def _password_policy(_: Request, exc: Exception) -> JSONResponse:
     return JSONResponse({"detail": str(exc)}, status_code=422)
 
 
+def _busy(_: Request, exc: Exception) -> JSONResponse:
+    """SQLite: another change held the database longer than the busy timeout (D-055). Rare once the
+    worker no longer holds it during model calls; the person can simply try again."""
+    if isinstance(exc, OperationalError) and "database is locked" in str(exc):
+        return JSONResponse(
+            {"detail": "The server is busy for a moment. Please try again."},
+            status_code=503,
+            headers={"Retry-After": "2"},
+        )
+    raise exc
+
+
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(DomainError, _domain_error)
+    app.add_exception_handler(OperationalError, _busy)
     app.add_exception_handler(PasswordPolicyError, _password_policy)

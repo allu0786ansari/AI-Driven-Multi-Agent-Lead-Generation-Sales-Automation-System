@@ -1244,3 +1244,107 @@ three channels is unchanged: every earlier test passes as before.
 
 **Why:** the catalog lives in spreadsheets at most shops. Editing in Excel and importing back is the
 natural round trip, and an all-or-nothing preview stops half an import.
+
+---
+
+## D-054 - 2026-12-04 - Week 10 - Audit log page, and a tamper-evident chain
+
+**Decision:**
+- **Audit log page** (admins, `/audit`):
+  - Filters: what (sign-ins, team, settings, products, leads, alerts, follow-ups), who, a date range,
+    and "everything about" one lead or person (also linked from each Team row as **History**).
+  - Each entry in plain words, worked out from what was recorded: "Meena gave Kiran's lead to Ravi
+    - note: call today", "Meena changed WhatsApp message prices: marketing 0.8631 → 0.95".
+  - Details (IP address, the recorded data) open on a click.
+  - **Export CSV** of the filtered log (up to 10,000 entries), with each entry's number and hash.
+- **Tamper-evident chain:**
+  - The worker numbers every new entry within seconds (1, 2, 3 ... per business) and stores a
+    SHA-256 hash of the entry together with the previous entry's hash. Existing entries are numbered
+    the same way after the upgrade, oldest first.
+  - The page checks the chain on every visit. It shows "Intact: N entries checked" and a fingerprint
+    (the latest hash), or which entry was changed, deleted or relinked.
+  - SQLite triggers refuse to delete any entry, or to change one once it is numbered.
+  - One sealer, plus a unique (business, number) constraint, so the chain can't fork.
+
+**Why:** an audit trail an owner can trust has to be readable, searchable and exportable. It must
+also show when someone with access to the server changed it, as log-integrity guidance such as
+NIST SP 800-92 asks.
+
+**Limits (stated on the page and in the docs):** someone who rewrites the whole chain from a point
+on, or removes the newest entries, isn't caught by the chain alone. Against that, compare the
+fingerprint with one noted earlier, or with the one in a backup or the server log.
+
+---
+
+## D-055 - 2026-12-04 - Week 10 - Problems found by the team drills, fixed
+
+The drills force the worst timing on purpose: both requests read before either writes. They found
+four real problems.
+
+1. **The worker held the database while the model was thinking.**
+   - **Problem:** it had already written the customer's message, so SQLite's single write lock was
+     held for the whole model call (10-60 s with a local model). Every sign-in, reply or assignment
+     in the dashboard meanwhile waited 5 s and then failed with a server error. With the test model
+     (instant) this never showed.
+   - **Fix:** the worker now saves the message first (a checkpoint) and calls the model holding no
+     lock. The reply is then decided in a new transaction. A retried event finds its message already
+     stored (capture is now idempotent by the platform's message ID), so nothing is saved or sent
+     twice.
+2. **A takeover while the model was writing was ignored.** The reply went out after a salesperson had
+   taken the chat over.
+   - The lead is now read again after the model answers.
+   - The outbox drops an automatic message if a person took over after it was decided. The
+     assistant's own hand-off message still goes.
+3. **Two admins giving out the same lead at once.** Both succeeded, and the owner history no longer
+   matched the lead.
+   - The owner now changes only if it is still the one the admin saw; otherwise the answer is 409
+     "Someone else changed this lead's owner just now".
+   - Similarly, **two leads given at once to someone with one place left** no longer go over the
+     limit: the limit is counted again inside the same transaction.
+4. **Two people marking the same sale at once** could record (and credit) it twice. The status now
+   changes only if it is still the one they saw.
+
+Also: if SQLite is briefly busy anyway, the answer is 503 "The server is busy for a moment. Please
+try again" instead of a server error.
+
+---
+
+## D-056 - 2026-12-04 - Week 10 - Analytics as query classes; what stays function-style
+
+**Decision:**
+- The Analytics page's numbers come from query classes in app/analytics/queries.py:
+  - `Period` (the last N days in the business time zone);
+  - `LeadsInPeriod` (the period's leads and their messages, loaded once);
+  - one `Section` subclass per part of the page: `LeadVolume`, `DailyLeads`, `Funnel`,
+    `FirstResponse`, `Handoffs`, `FollowUps`, `HotLabelFeedback`, `MessagingCosts`;
+  - `SummaryReport` and `CostReport` put them together.
+- The API and its answers are unchanged. On three real databases (the Week 8, Week 9 and Week 10
+  browser-test data) the new classes give the same numbers as the old functions for every period
+  (1/7/30/90 days). The one exception is the cost note, which now says the prices come from Settings
+  (Week 9 moved them).
+
+**What stays function-style, and why:**
+- The agents (capture, engage, comments, qualify, nurture) are pipelines: one customer message in,
+  one decision out, with no state of their own between calls.
+- Their collaborators are already objects behind interfaces:
+  - the channels (D-051);
+  - the model client;
+  - the settings sections;
+  - the alert router;
+  - the credit rules.
+
+  Wrapping the pipelines in classes would add names, not structure. docs/architecture.md lists them.
+
+---
+
+## D-057 - 2026-12-04 - Week 10 - Permission and isolation drills over every route
+
+**Decision:**
+- **Every route, as three people.** A test calls every route in the API description as signed-out
+  (must be 401), as a salesperson and as an admin (never 401/403, never a server error).
+  - **Deny by default:** a salesperson must get 403 everywhere except an explicit list of 23
+    routes. A new route is refused to salespeople until someone adds it to that list on purpose.
+  - The live-updates socket refuses a missing or wrong token.
+- **Two businesses** on one installation can't see or change each other's leads, products, team,
+  audit log, alerts, settings or performance. Every attempt answers 404, as if the item didn't
+  exist. This prepares for several shops later (spec Section 8).

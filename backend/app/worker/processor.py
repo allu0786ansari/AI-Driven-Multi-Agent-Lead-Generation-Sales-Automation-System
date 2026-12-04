@@ -19,6 +19,7 @@ from app.alerts.notify import deliver_notifications
 from app.backup import backup_if_due
 from app.config import get_settings
 from app.db.base import utcnow
+from app.db.checkpoint import checkpoints_allowed
 from app.db.enums import EventStatus
 from app.db.models import InboundEvent
 from app.db.session import session_scope
@@ -27,6 +28,7 @@ from app.messaging.outbox import deliver_pending
 from app.meta_feedback import deliver_meta_events
 from app.nurture.agent import run_nurture
 from app.router.dispatcher import dispatch
+from app.services.audit_chain import seal_all
 from app.services.sign_in_guard import SignInGuard
 from app.sheets.mirror import get_writer, sync_all
 
@@ -60,7 +62,9 @@ def _claim_batch(limit: int) -> list[str]:
             res = s.execute(
                 update(InboundEvent)
                 .where(InboundEvent.id == event_id, _due_condition(now))
-                .values(status=EventStatus.PROCESSING, next_attempt_at=now)
+                .values(
+                    status=EventStatus.PROCESSING, next_attempt_at=now, attempts=InboundEvent.attempts + 1
+                )
             )
             if res.rowcount:
                 claimed.append(event_id)
@@ -74,9 +78,11 @@ def _process_one(event_id: str) -> str:
         if event is None:
             return "missing"
         token = trace_id_var.set(event.trace_id)
-        event.attempts += 1
+        # The attempt was counted when the event was claimed, so this transaction writes nothing
+        # until the handler does; a handler may commit its work so far before calling the model
+        # (checkpoint, D-055). A failure rolls back what came after the last checkpoint.
         try:
-            with s.begin_nested():
+            with checkpoints_allowed():
                 result = dispatch(s, event)
             event.status = result.status
             event.result_note = result.note
@@ -84,6 +90,8 @@ def _process_one(event_id: str) -> str:
             event.processed_at = utcnow()
             log.info("event handled", extra={"event_type": event.event_type, "status": event.status})
         except Exception as exc:  # noqa: BLE001 - any handler failure is retried
+            s.rollback()
+            event = s.get(InboundEvent, event_id)
             if event.attempts >= settings.worker_max_attempts:
                 event.status = EventStatus.FAILED
                 event.processed_at = utcnow()
@@ -200,6 +208,7 @@ class Worker:
                 if await asyncio.to_thread(self._nurture_if_due):
                     await asyncio.to_thread(run_once)  # send the follow-ups just queued
                 await asyncio.to_thread(self._sync_sheets_if_due)
+                await asyncio.to_thread(seal_all)  # number and hash new audit entries (D-054)
                 await asyncio.to_thread(self._backup_if_due)
             except Exception:  # noqa: BLE001 - keep the worker alive
                 log.exception("worker loop error")

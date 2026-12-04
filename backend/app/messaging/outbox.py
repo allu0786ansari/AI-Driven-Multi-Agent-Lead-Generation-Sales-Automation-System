@@ -20,12 +20,13 @@ import logging
 from datetime import timedelta
 
 from sqlalchemy import select, update
+from sqlalchemy.orm import Session
 
 from app.alerts.notify import notify_failed
 from app.config import get_settings
 from app.db.base import utcnow
-from app.db.enums import DeliveryStatus, Direction
-from app.db.models import Lead, Message
+from app.db.enums import DeliveryStatus, Direction, Sender
+from app.db.models import Lead, LeadActivity, Message
 from app.db.session import session_scope
 from app.integrations.errors import ExternalAPIError
 from app.messaging.channels import channel_for
@@ -87,11 +88,39 @@ def _fail_stuck() -> int:
     return failed
 
 
+def _person_took_over_since(session: Session, lead: Lead, msg: Message) -> bool:
+    """A person took the conversation over after this automatic message was decided (D-055).
+
+    The assistant's own hand-off ("a team member will reply") sets the takeover too, but records
+    no takeover activity, so its last message still goes out.
+    """
+    if not lead.is_human_takeover:
+        return False
+    return (
+        session.scalar(
+            select(LeadActivity.activity_id)
+            .where(
+                LeadActivity.lead_id == lead.lead_id,
+                LeadActivity.kind == "takeover",
+                LeadActivity.created_at >= msg.timestamp,
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
 def _send_one(message_id: str) -> str:
     settings = get_settings()
     with session_scope() as s:
         msg = s.get(Message, message_id)
         lead = s.get(Lead, msg.lead_id)
+        if msg.sender in (Sender.AGENT, Sender.NURTURE) and _person_took_over_since(s, lead, msg):
+            # Decided before a person took over (D-055): the person is answering now.
+            msg.delivery_status = DeliveryStatus.FAILED
+            msg.error = "cancelled: a person took over the conversation before it was sent"
+            log.info("automatic message cancelled: human takeover", extra={"lead_id": lead.lead_id})
+            return "cancelled"
         msg.attempts += 1
         channel = channel_for(msg.channel)
         try:

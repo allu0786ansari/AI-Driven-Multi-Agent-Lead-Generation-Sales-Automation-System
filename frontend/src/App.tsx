@@ -9,6 +9,7 @@ import { AuthProvider, useAuth, type Permission } from "./lib/auth";
 import { useLiveUpdates } from "./lib/live";
 import { Account, ChoosePassword } from "./pages/Account";
 import { Activity } from "./pages/Activity";
+import { Audit } from "./pages/Audit";
 import { Alerts } from "./pages/Alerts";
 import { Analytics } from "./pages/Analytics";
 import { Inbox, NoLeadSelected } from "./pages/Inbox";
@@ -117,6 +118,14 @@ export default function App() {
                   element={
                     <Guard permission="system.view">
                       <Activity />
+                    </Guard>
+                  }
+                />
+                <Route
+                  path="/audit"
+                  element={
+                    <Guard permission="audit.view">
+                      <Audit />
                     </Guard>
                   }
                 />

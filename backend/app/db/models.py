@@ -377,11 +377,16 @@ class AuditEvent(Base):
     """Who did what to the team, the settings and the security of the account (Week 7, D-042).
 
     Lead work (status, takeover, messages) stays in lead_activity; this table is
-    for everything else an admin may need to trace. Never updated, never deleted.
+    for everything else an admin may need to trace. Never updated, never deleted:
+    from Week 10 database triggers enforce that, and a hash chain shows if it happened anyway.
     """
 
     __tablename__ = "audit_log"
-    __table_args__ = (Index(None, "business_id", "created_at"), Index(None, "business_id", "action"))
+    __table_args__ = (
+        Index(None, "business_id", "created_at"),
+        Index(None, "business_id", "action"),
+        UniqueConstraint("business_id", "seq"),
+    )
 
     audit_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     business_id: Mapped[str] = mapped_column(ForeignKey("businesses.business_id"))
@@ -393,6 +398,11 @@ class AuditEvent(Base):
     detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     ip: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    # Week 10 (D-054): the tamper-evident chain. Filled by the worker ("sealed") within seconds;
+    # after that the database refuses any change to the row, and none can be deleted.
+    seq: Mapped[int | None] = mapped_column(Integer)  # 1, 2, 3 ... per business
+    prev_hash: Mapped[str | None] = mapped_column(String(64))
+    entry_hash: Mapped[str | None] = mapped_column(String(64))
 
 
 class LeadAssignment(Base):

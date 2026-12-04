@@ -121,8 +121,36 @@ def customer_wrote(lead: Lead, at: datetime) -> None:
         lead.nurture_next_at = None
 
 
+def _seen(session: Session, business_id: str, channel: str, platform_id: str | None) -> CaptureResult | None:
+    """The same message captured before (the event is being retried after a checkpoint, D-055).
+
+    Its lead and state changes were saved with it, so nothing is applied twice.
+    """
+    if not platform_id:
+        return None
+    existing = session.scalar(
+        select(Message).where(
+            Message.business_id == business_id,
+            Message.channel == channel,
+            Message.direction == Direction.INBOUND,
+            Message.platform_message_id == platform_id,
+        )
+    )
+    if existing is None:
+        return None
+    lead = session.get(Lead, existing.lead_id)
+    text = existing.text
+    if lead.source == LeadSource.REFERRAL:
+        text = strip_code(text)
+    media = "none" if existing.media_type == "comment" else (existing.media_type or "none")
+    return CaptureResult(lead, False, existing, text, media)
+
+
 def capture_whatsapp_message(session: Session, business_id: str, payload: dict[str, Any]) -> CaptureResult:
     msg = payload["message"]
+    again = _seen(session, business_id, Channel.WHATSAPP, msg.get("id"))
+    if again is not None:
+        return again
     phone = normalize_phone("+" + str(msg.get("from", "")))
     if phone is None:
         raise ValueError(f"WhatsApp message without a valid sender number: {msg.get('from')!r}")
@@ -354,6 +382,9 @@ def find_or_create_by_scoped_id(
 
 def capture_comment(session: Session, business_id: str, info: CommentInfo) -> CaptureResult:
     """Create/find the commenter's lead and log the comment (media_type "comment")."""
+    again = _seen(session, business_id, info.channel, info.comment_id)
+    if again is not None:
+        return again
     if info.channel == Channel.INSTAGRAM:
         # Instagram comment author IDs are the same IGSIDs that their DMs use.
         lead, created = find_or_create_by_scoped_id(
@@ -409,6 +440,12 @@ def capture_meta_message(
     sender_id = str((item.get("sender") or {}).get("id", ""))
     if not sender_id:
         raise ValueError("message without sender id")
+    again = _seen(
+        session, business_id, channel,
+        (item.get("message") or {}).get("mid") or (item.get("postback") or {}).get("mid"),
+    )  # fmt: skip
+    if again is not None:
+        return again
     lead, created = find_or_create_by_scoped_id(session, business_id, channel, sender_id, LeadSource.DM)
 
     msg = item.get("message") or {}

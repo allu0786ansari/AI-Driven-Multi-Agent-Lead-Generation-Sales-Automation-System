@@ -1,8 +1,32 @@
 PROJECT PROPOSAL
 AI-Driven Multi-Agent Lead Generation & Sales Automation System
 ==================================================================
-Revision 10 - 4 December 2026 (Week 9 build: admin panel)
+Revision 11 - 4 December 2026 (Week 10 build: audit log; Phase 2
+complete)
 (Companion document: technical_implementation_spec.txt)
+
+
+REVISION 11 NOTES (see docs/DECISIONS.md D-054 to D-057)
+---------------------------------------------------------
+- Week 10 (built): the Audit log page. Admins see who did what, in
+  plain words ("Meena gave Kiran's lead to Ravi"), filtered by kind of
+  change, person, dates, or one lead or salesperson's whole history
+  (also reached from the Team page), and can export it to Excel.
+- The log is tamper-evident: each entry is numbered and linked to the
+  one before by a fingerprint. If anyone with access to the server
+  deletes or edits an entry, the page says which one. Entries can't be
+  deleted or changed through the database either.
+- Team drills: the system was tested with people acting at the same
+  moment (two admins giving out one lead, two people marking one sale,
+  a takeover while the assistant was writing, a slow model). Four real
+  problems were found and fixed. Most important: while the local model
+  was writing a reply, the dashboard could stop responding for others;
+  it no longer does. Each permission was checked on every screen for
+  every role, and two businesses on one installation can't see each
+  other's data.
+- Phase 2 (team accounts, lead ownership and credits, admin panel, audit
+  log) is complete. What is left and the proposed next phase are in
+  docs/limitations_and_next_phase.md.
 
 
 REVISION 10 NOTES (see docs/DECISIONS.md D-049 to D-053)
@@ -553,9 +577,11 @@ Week 9 (built, Rev 10): admin panel
   - Business, replies and comments, templates, message prices and alert
     routing in the dashboard; personal alert choices; catalog
     import/export; sign-in lockout with admin unlock
-Week 10: audit log page
-  - Who changed what, with filters (results per salesperson were built
-    in Week 8)
+Week 10 (built, Rev 11): audit log page and team drills
+  - Who changed what, in plain words, with filters and Excel export;
+    tamper-evident; drills with several people acting at once
+    (results per salesperson were built in Week 8)
+Phase 2 complete (Rev 11).
 
 
 9. SUCCESS CRITERIA FOR PROTOTYPE

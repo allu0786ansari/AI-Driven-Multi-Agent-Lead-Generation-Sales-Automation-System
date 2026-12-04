@@ -109,6 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(
     async (email: string, password: string) => {
       const t = await apiLogin(email, password);
+      clearEndedSession();
       queryClient.clear(); // never show the previous person's data
       setMe(null);
       setToken(t);
@@ -148,8 +149,13 @@ export function Can({ permission, children, otherwise = null }: { permission: Pe
 }
 
 const ENDED = "lead-desk:session-ended";
+// Pages a signed-out person is on: a late 401 arriving there must not replace the page they were on.
+const SIGNED_OUT_PAGES = ["/login", "/forgot-password", "/reset-password", "/invite", "/privacy", "/mailbox"];
+// Taken from storage once, kept for this page load: the sign-in page may mount more than once.
+let endedPath: string | null = null;
 
 function rememberSessionEnded(path: string): void {
+  if (SIGNED_OUT_PAGES.some((p) => path === p || path.startsWith(`${p}?`) || path.startsWith(`${p}/`))) return;
   try {
     sessionStorage.setItem(ENDED, path);
   } catch {
@@ -157,15 +163,23 @@ function rememberSessionEnded(path: string): void {
   }
 }
 
-/** Once: the page the person was on when their session ended (null if it didn't end that way). */
+/** The page the person was on when their session ended (null if it didn't end that way).
+ *  Removed from storage (a reload later doesn't show it again) but kept until the next sign-in. */
 export function takeEndedSession(): string | null {
   try {
     const path = sessionStorage.getItem(ENDED);
-    sessionStorage.removeItem(ENDED);
-    return path;
+    if (path !== null) {
+      sessionStorage.removeItem(ENDED);
+      endedPath = path;
+    }
   } catch {
-    return null;
+    /* private mode */
   }
+  return endedPath;
+}
+
+export function clearEndedSession(): void {
+  endedPath = null;
 }
 
 /** Only paths inside the dashboard ("/leads/x"), never "//evil.com" or a full URL. */

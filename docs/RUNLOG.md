@@ -1936,6 +1936,10 @@ one to its evidence. Decisions D-070 to D-075.
   The first Windows run found low-contrast status text on the System page ("Needs attention" in
   the warm colour), a state the sandbox server never reached. Status words, the go-live verdict,
   the Before-and-now column and the inbox tab counts now use the text colours.
+  A second Windows run showed a race: the "Your session ended" note was read once and removed,
+  so a sign-in page mounted a second time (or a late 401 arriving on /login) lost it. It is now
+  kept for the page load until the next sign-in, and a 401 on a signed-out page is ignored; a unit
+  test mounts the page twice, and the browser test passed 10 times in a row.
 - **Found by the new checks, and fixed:**
   - the catch-all for unexpected errors found an admin changing someone's email failing with a 500
     (two audit fields with the same name);

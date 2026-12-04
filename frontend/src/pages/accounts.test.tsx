@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ErrorBoundary, NotFound } from "../components/errors";
-import { safeReturnPath, takeEndedSession } from "../lib/auth";
+import { clearEndedSession, safeReturnPath, takeEndedSession } from "../lib/auth";
 import { emailProblem, suggestEmail } from "../lib/email";
 import { AcceptInvite, ForgotPassword, ResetPassword } from "./AccountAccess";
 import { Login } from "./Login";
@@ -43,12 +43,18 @@ describe("where sign-in returns to", () => {
     expect(safeReturnPath("/login")).toBeNull();
   });
 
-  it("says the session ended and remembers the page once", async () => {
+  it("says the session ended, also if the page mounts again, until the next sign-in", async () => {
     sessionStorage.setItem("lead-desk:session-ended", "/leads/abc");
     serve({});
-    wrap(<Login />);
+    const first = wrap(<Login />);
     expect(await screen.findByText(/Your session ended/)).toBeInTheDocument();
-    expect(takeEndedSession()).toBeNull(); // read once
+    expect(sessionStorage.getItem("lead-desk:session-ended")).toBeNull(); // a later reload won't repeat it
+    first.unmount();
+    wrap(<Login />); // mounted again in the same page load: still says so
+    expect(await screen.findByText(/Your session ended/)).toBeInTheDocument();
+    expect(takeEndedSession()).toBe("/leads/abc");
+    clearEndedSession(); // what signing in does
+    expect(takeEndedSession()).toBeNull();
     expect(screen.getByRole("link", { name: "Forgot your password?" })).toHaveAttribute("href", "/forgot-password");
     expect(screen.getByRole("button", { name: "Show password" })).toBeInTheDocument();
   });

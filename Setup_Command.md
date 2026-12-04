@@ -49,7 +49,7 @@ Then: [macOS and Linux](#macos-and-linux), [Troubleshooting](#troubleshooting),
 
 | Tool | Version | Where to get it | Notes |
 |---|---|---|---|
-| **Python** | **3.13** (3.11 and 3.12 also work) | https://www.python.org/downloads/ | In the installer, tick **"Add python.exe to PATH"**. Keep "py launcher" ticked |
+| **Python** | **3.13** recommended; 3.11, 3.12, 3.14 and 3.15 also work. **Not 3.10 or older** | https://www.python.org/downloads/ | In the installer, tick **"Add python.exe to PATH"**. Keep "py launcher" ticked |
 | **Node.js** | **24 LTS** (22.12 or newer works) | https://nodejs.org/ | Default options. Includes `npm` |
 | A browser | Chrome or Edge | | For the dashboard |
 
@@ -64,8 +64,8 @@ npm --version
 ```
 You should see `Python 3.13.x`, `v24.x.x` (or `v22.12` or newer), and a version number for npm.
 
-If you installed Python 3.12 or 3.11 instead, write `py -3.12` or `py -3.11` wherever this guide
-says `py -3.13`.
+If you have a different version (3.11, 3.12, 3.14 or 3.15), write it instead wherever this guide
+says `py -3.13`: for example `py -3.15`. `py --list` shows the versions installed.
 
 ---
 
@@ -117,18 +117,24 @@ Run these from the project folder:
 cd backend
 py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
+python --version
 python -m pip install --upgrade pip
-pip install -r requirements.txt -r requirements-dev.txt
+pip install -r requirements-dev.lock
 ```
 
 - `py -3.13 -m venv .venv` creates a private Python environment in `backend\.venv`. It takes a few
   seconds and prints nothing.
 - After `Activate.ps1`, the prompt starts with **`(.venv)`**. Every Python command in this guide
   needs that. In a new PowerShell window, activate it again (step 7 shows how).
+- `python --version` must say **Python 3.11 to 3.15**. If it says 3.10 or older, the environment
+  was made with the wrong Python. Delete it with `Remove-Item -Recurse -Force .venv`, then start
+  this step again with `py -3.13`.
 - The last command takes 1-3 minutes and ends with `Successfully installed ...` and a long list
   of package names.
 
-`requirements.txt` is what the product needs. `requirements-dev.txt` adds what the tests need.
+`requirements-dev.lock` installs the **exact versions that were tested**, on Windows, macOS and
+Linux. It contains the product's packages (`requirements.txt`) and the test tools
+(`requirements-dev.txt`). Don't use `requirements.lock` here; that one is for the Docker image.
 
 ---
 
@@ -202,7 +208,7 @@ python -m pytest
 ```
 
 This takes about 4 minutes. Rows of dots appear while it runs. The last line must say
-**`576 passed in ...`**. The tests use their own temporary databases, so your `app.db` is not
+**`577 passed in ...`**. The tests use their own temporary databases, so your `app.db` is not
 touched.
 
 ---
@@ -501,9 +507,10 @@ Use the same steps in **Terminal**, with these differences:
 | Step | Windows (PowerShell) | macOS / Linux |
 |---|---|---|
 | 0 | Python from python.org | macOS: python.org installer or `brew install python@3.13 node@24`. Ubuntu 24.04: `sudo apt install python3 python3-venv` (gives 3.12), Node.js 24 from nodejs.org or NodeSource |
-| 0 | `py -3.13 --version` | `python3.13 --version` (or `python3 --version` if that is 3.11-3.13) |
+| 0 | `py -3.13 --version` | `python3.13 --version` (or `python3 --version` if that is 3.11-3.15) |
 | 1 | Extract All, `Set-ExecutionPolicy ...` | `unzip <file>.zip -d ~/lead-desk`. No execution policy step |
-| 2 | `py -3.13 -m venv .venv` | `python3.13 -m venv .venv` (or `python3 -m venv .venv` if `python3` is 3.11-3.13) |
+| 2 | `py -3.13 -m venv .venv` | `python3.13 -m venv .venv` (or `python3 -m venv .venv` if `python3` is 3.11-3.15) |
+| 2 | `Remove-Item -Recurse -Force .venv` | `rm -rf .venv` |
 | 2, 7, 8, 11 | `.\.venv\Scripts\Activate.ps1` | `source .venv/bin/activate` |
 | 3 | `Copy-Item .env.example .env` | `cp .env.example .env` |
 | 3 | `notepad .env` | `nano .env` (Ctrl+O, Enter to save; Ctrl+X to close), or `open -e .env` on macOS |
@@ -521,10 +528,14 @@ Paths such as `C:\lead-desk\backend` become `~/lead-desk/backend` (or wherever y
 | What you see | What to do |
 |---|---|
 | `py : The term 'py' is not recognized` | Python is not installed, or PowerShell was open during the install. Reinstall from python.org with "Add python.exe to PATH" and the py launcher ticked, then open a new PowerShell |
-| `No suitable Python runtime found` after `py -3.13` | That version is not installed. `py --list` shows the ones you have; use 3.11, 3.12 or 3.13 |
+| `No suitable Python runtime found` after `py -3.13` | That version is not installed. `py --list` shows the ones you have; use any of 3.11 to 3.15 (`py -3.15`, say) |
+| `pip install` says `Could not find a version that satisfies the requirement ...` or `No matching distribution found for ...`, often after `Ignored the following versions that require a different python version` | The environment's Python is too old (3.10 or older). Check `python --version` with `(.venv)` showing. Then `Remove-Item -Recurse -Force .venv` and redo step 2 with `py -3.13` |
+| `ERROR: pip's dependency resolver does not currently take into account all the packages that are installed ... but you have ... which is incompatible` | The packages went into your main Python (or Anaconda), not into `.venv`, and clash with another project's packages. Make sure the prompt starts with `(.venv)` (activate it as in step 2), then run `pip install -r requirements-dev.lock` again. Your other projects are not affected by `.venv` |
+| `pip install -r requirements.txt -r requirements-dev.txt` fails or picks different versions | Install the tested versions instead: `pip install -r requirements-dev.lock` (step 2) |
+| An error about `uvloop` on Windows | You installed `requirements.lock` (for Docker only) from an older copy. Use `pip install -r requirements-dev.lock` |
 | `python` opens the Microsoft Store | You ran `python` before activating `.venv`. Activate it (step 7, last block), or turn off Settings → Apps → Advanced app settings → App execution aliases → python.exe |
 | `Activate.ps1 cannot be loaded because running scripts is disabled` (also `npm.ps1`) | Run the `Set-ExecutionPolicy` line from step 1. If your organisation blocks it, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` in each new window instead |
-| `pip install` fails with `Microsoft Visual C++ 14.0 is required` | Your Python version is not one of 3.11-3.13 (no ready-made packages). Install Python 3.13 |
+| `pip install` fails with `Microsoft Visual C++ 14.0 is required` or `Failed building wheel` | A package had to be compiled because there is no ready-made one for your Python. Use 64-bit Python 3.13 from python.org (on a Windows ARM laptop: 3.13 or newer) |
 | `Database tables not found or out of date. Run: alembic upgrade head` | Run `python -m alembic upgrade head` in the `backend` folder |
 | `Password ...` refused by `create_user` | Use the password from this guide, or one of 8-72 characters that is not a common password and not the email |
 | `npm ci` fails with `EBADENGINE` or a syntax error | Node.js is too old. Install Node.js 24 LTS |

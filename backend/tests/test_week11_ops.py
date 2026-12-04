@@ -664,3 +664,31 @@ def test_the_example_settings_file_loads() -> None:
 
     s = FromExample(_env_file=BACKEND_DIR / ".env.example")
     assert s.api_docs is None and s.offsite_backup == "off" and s.worker_concurrency == 1
+
+
+def test_log_lines_with_emoji_survive_a_windows_code_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    """On Windows, output redirected to a file uses cp1252, which has no emoji: an alert line
+    ("🔥 Hot lead", "🙋 needs a person") raised "--- Logging error ---" and was dropped. Found by
+    the Windows CI job. configure_logging now switches stdout and stderr to UTF-8."""
+    import sys
+
+    from app.logging_config import configure_logging
+
+    raw = io.BytesIO()
+    windows_out = io.TextIOWrapper(raw, encoding="cp1252", write_through=True)
+    windows_err = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", write_through=True)
+    monkeypatch.setattr(sys, "stdout", windows_out)
+    monkeypatch.setattr(sys, "stderr", windows_err)
+    root = logging.getLogger()
+    saved = (root.handlers[:], root.level)
+    try:
+        configure_logging("INFO", json_output=False)
+        logging.getLogger("app.alerts").warning("ALERT %s", "🙋 Asked for a person: मिक्सर")
+        for h in root.handlers:
+            h.flush()
+    finally:
+        root.handlers[:], _ = saved
+        root.setLevel(saved[1])
+    written = raw.getvalue().decode("utf-8")
+    assert "🙋 Asked for a person: मिक्सर" in written
+    assert "Logging error" not in windows_err.buffer.getvalue().decode("utf-8", "replace")

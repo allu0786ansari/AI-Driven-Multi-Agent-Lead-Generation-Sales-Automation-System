@@ -1838,3 +1838,39 @@ The figures quoted in the README were checked against the code and the run log:
 - the test counts;
 - the load test;
 - the bundle size: 480 kB, 141 kB gzipped.
+
+---
+
+## After Week 12 - Installation fixed for every platform; Windows in CI (2026-12-04) - branch `install-fix`
+
+**The report:** "version conflicts" made the installation fail.
+
+**What was checked:**
+- **Resolution with uv, for each target:** the requirement files resolve for Windows x64, x86 and
+  ARM64 on Python 3.11-3.15, and every package has a ready-made Windows wheel. The exceptions are
+  `http-ece` (pure Python, builds anywhere) and PyYAML on Windows ARM with Python 3.11.
+- **Real pip installs** on Python 3.11, 3.12, 3.13, 3.14 and 3.15, each with the pip that version
+  ships with: all succeed.
+
+So the files don't conflict. The causes are around them, listed in D-069, and they are fixed:
+- **`requirements-dev.lock` (new) and `requirements.lock`:**
+  - exact versions, for every platform;
+  - `pip check` is clean on 3.11-3.15;
+  - CI fails if a lock goes stale.
+- **`Setup_Command.md` installs `requirements-dev.lock`,** checks `python --version`, and names the
+  exact pip errors with their fixes.
+- **CI "windows":** Setup_Command.md on a real Windows machine (Windows PowerShell 5.1) on Python
+  3.13, 3.14 and 3.15. It covers install, database, account, catalog, all backend tests, the
+  dashboard tests and build, the server, the demo and the browser tests.
+
+**Found by the first Windows run:**
+- **Bug fixed:** alert log lines with emoji were lost when output went to a file (cp1252). Fixed
+  in `configure_logging`; the test `test_log_lines_with_emoji_survive_a_windows_code_page` fails
+  without the fix and passes with it.
+- **CI correction:** the server must start in the same CI step as the browser tests, because
+  Windows ends a step's processes when the step finishes.
+
+**Results:**
+- **Backend tests:** 577, on Linux with Python 3.11, 3.13 and 3.14.
+- **Python 3.15:** 3.15.0 final passes on Windows in CI. The sandbox only has a 3.15 beta, where
+  `cryptography` does not load; that is a limitation of the beta.

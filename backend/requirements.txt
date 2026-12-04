@@ -1,4 +1,6 @@
-# Runtime dependencies (tested on Python 3.11 - 3.13, Windows and Linux)
+# Runtime dependencies: the allowed version ranges. Python 3.11 - 3.15, Windows, Linux, macOS.
+# To install the exact tested versions, use requirements-dev.lock (development, Setup_Command.md)
+# or requirements.lock (the Docker image). After changing this file, regenerate both (see their headers).
 fastapi>=0.143,<1.0
 uvicorn[standard]>=0.54,<1.0
 pydantic>=2.14,<3.0

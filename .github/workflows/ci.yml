@@ -141,7 +141,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           npm run build
           if ($LASTEXITCODE -ne 0) { exit 1 }
-      - name: Start the server, load demo customers (steps 7-8)
+      - name: Start the server, load demo customers, browser tests (steps 7-9)
+        # One step: Windows ends the processes a step started when the step finishes.
         working-directory: backend
         run: |
           Start-Process -FilePath .\.venv\Scripts\python.exe -ArgumentList '-m','uvicorn','app.main:app' -RedirectStandardOutput ..\server.log -RedirectStandardError ..\server.err.log
@@ -156,13 +157,12 @@ jobs:
           $leads = Invoke-RestMethod http://127.0.0.1:8000/api/leads?limit=50 -Headers @{ Authorization = "Bearer $t" }
           "leads: $($leads.Count)"
           if ($leads.Count -ne 8) { Get-Content ..\server.err.log -Tail 50; exit 1 }
-      - name: Browser tests (step 9)
-        working-directory: frontend
-        run: |
+          Set-Location ..\frontend
           npx playwright install chromium
           if ($LASTEXITCODE -ne 0) { exit 1 }
           npm run e2e
           if ($LASTEXITCODE -ne 0) { Get-Content ..\server.err.log -Tail 80; exit 1 }
+          if (Select-String -Path ..\server.err.log, ..\server.log -Pattern 'Logging error' -Quiet) { 'log lines were lost:'; Select-String -Path ..\server.err.log -Pattern 'Logging error' -Context 0,12 | Select-Object -First 1; exit 1 }
 
   security:
     runs-on: ubuntu-latest

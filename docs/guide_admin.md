@@ -29,11 +29,15 @@ What an admin does daily, weekly and when something changes. Setup and going liv
 
 ## The team
 
-- **Team -> Add person:** a temporary password, shown once. Give it to them in person; they choose
-  their own at first sign-in.
+- **Team -> Add person:** by default they get an **invitation email** and choose their own
+  password (the link works once, for 3 days). The list shows "Invited" until they accept;
+  **Send again** or **Cancel invitation** there. The alternative, and the only one until email is
+  set up, is a **temporary password**, shown once: give it to them in person.
+- **Forgot password:** people reset it themselves from the sign-in page with an emailed code. You
+  can also **Email a reset code** from their row, or give a **Temporary password**.
+- **A wrong email:** edit it on the person. Both addresses are told and they are signed out.
 - **Leaving or on leave:** switch the person off (they are signed out at once, and their open leads
-  go back to Unassigned). **Reset password** if they forgot it. **Unlock** if they were locked out
-  by wrong passwords.
+  go back to Unassigned). **Unlock** if they were locked out by wrong passwords.
 - **Limits:** Settings -> Giving out leads (default), or per person on the Team page.
 - **History** on a person: everything that happened to their account.
 - Keep **two admins**.
@@ -49,9 +53,16 @@ What an admin does daily, weekly and when something changes. Setup and going liv
 | Message prices | From Meta's rate card, for the cost figures |
 | Who gets alerts | Admins copied on hot leads, the shop's own address |
 | Customer data | How long to keep customers who stop writing |
+| Privacy notice | Who customers contact about their data; shown at `/privacy` |
 | Before automation | Your figures from before, for comparison |
 | Go-live checklist | Is everything connected and working |
 | System | How the server is doing right now |
+
+## When a customer asks for their data
+
+Open the lead -> **Download their data** (a JSON file with the record, messages, consent and
+history). Send it to them. Answer every privacy question or complaint within 90 days; the contact
+is in Settings -> Privacy notice.
 
 ## When a customer asks to be forgotten
 
@@ -66,4 +77,5 @@ backups keep the data until they are replaced (14 days locally, 30 off-site).
 | A system alert: errors piling up | Settings -> System lists them; send the trace IDs to whoever maintains the server |
 | A system alert: audit log changed | Someone with server access edited the database: compare with a backup and the fingerprint emails, check who has access |
 | The uptime monitor says the server is down | Restart the server; if it doesn't come back, `... logs app` says why |
+| Invitations or reset codes don't arrive | Settings -> Go-live checklist -> Account emails; check SMTP in backend/.env and the spam folder |
 | Customers complain about slow answers | Settings -> Go-live checklist -> AI model shows the speed; a faster model or WORKER_CONCURRENCY |

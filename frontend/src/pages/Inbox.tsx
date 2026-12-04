@@ -182,7 +182,7 @@ export function Inbox() {
                 {n != null && (
                   <span
                     className="tabular text-xs"
-                    style={{ color: (t.view === "needs_you" || t.view === "unassigned") && n > 0 ? "var(--hot)" : undefined }}
+                    style={{ color: (t.view === "needs_you" || t.view === "unassigned") && n > 0 ? "var(--hot-text)" : undefined }}
                   >
                     {n}
                   </span>

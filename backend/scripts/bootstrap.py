@@ -64,9 +64,11 @@ def migrate() -> None:
 def first_account_and_catalog() -> None:
     from sqlalchemy import func, select
 
+    from app.auth.security import password_problems
     from app.catalog.loader import CatalogError, import_catalog, load_catalog_file
     from app.db.models import Product, User
     from app.db.session import init_engine, session_scope
+    from app.domain.email import EmailProblem, validate_email
     from app.services.team import BusinessService
 
     init_engine(get_settings().database_url)
@@ -81,10 +83,16 @@ def first_account_and_catalog() -> None:
                     "docker compose exec app python -m scripts.create_user --email you@example.com"
                 )
                 return
-            if len(password) < 10:
-                _say("INITIAL_USER_PASSWORD must be at least 10 characters; no account created")
-                return
             name = os.getenv("INITIAL_BUSINESS_NAME") or get_settings().business_name
+            problems = password_problems(password, email=email, business=name)
+            if problems:  # Week 13: the same rules as everywhere (15+ characters ...)
+                _say(f"INITIAL_USER_PASSWORD can't be used: {problems[0]} No account created.")
+                return
+            try:
+                email = validate_email(email)
+            except EmailProblem as exc:
+                _say(f"INITIAL_USER_EMAIL can't be used: {exc}. No account created.")
+                return
             users = [
                 BusinessService(s).register(admin_email=email, admin_password=password, business_name=name)
             ]

@@ -17,8 +17,8 @@ async function openSettings(page: Page, section: string) {
 
 async function signIn(page: Page) {
   await page.goto("/login");
-  await page.getByLabel("Email").fill(EMAIL);
-  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByLabel(/^Email/).fill(EMAIL);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/leads/);
 }
@@ -56,8 +56,8 @@ test("sign-in rejects a wrong password with a clear message", async ({ page }) =
   await page.goto("/leads");
   await expect(page).toHaveURL(/\/login/); // signed out: sent to sign-in
   await page.screenshot({ path: `${SHOTS}/01-login.png` });
-  await page.getByLabel("Email").fill(EMAIL);
-  await page.getByLabel("Password").fill("wrong-password");
+  await page.getByLabel(/^Email/).fill(EMAIL);
+  await page.getByLabel("Password", { exact: true }).fill("wrong-password");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("alert")).toHaveText("Incorrect email or password");
 });
@@ -238,20 +238,21 @@ test("team: an admin adds a salesperson, who chooses a password and sees only th
   const email = `ravi.${Date.now()}@store.test`;
   await page.getByLabel("Name").fill("Ravi E2E");
   await page.getByLabel(/^Email/).fill(email);
+  await page.getByLabel(/Make a temporary password/).check(); // Week 13: an invitation is the default when email works
   await page.getByRole("button", { name: "Add and make a password" }).click();
   const temporary = (await page.getByTestId("temporary-password").textContent())!.trim();
-  expect(temporary).toMatch(/^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
+  expect(temporary).toMatch(/^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/); // Week 13: 16 characters
   await page.screenshot({ path: `${SHOTS}/15-team-added.png` });
 
   const ravi = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   await ravi.goto("/login");
-  await ravi.getByLabel("Email").fill(email);
-  await ravi.getByLabel("Password").fill(temporary);
+  await ravi.getByLabel(/^Email/).fill(email);
+  await ravi.getByLabel("Password", { exact: true }).fill(temporary);
   await ravi.getByRole("button", { name: "Sign in" }).click();
   await expect(ravi.getByRole("heading", { name: "Choose your password" })).toBeVisible();
   await ravi.getByLabel("Current password").fill(temporary);
-  await ravi.getByLabel("New password", { exact: true }).fill("ravi-own-password");
-  await ravi.getByLabel("New password again").fill("ravi-own-password");
+  await ravi.getByLabel(/^New password/).fill("ravi-own-password");
+  await ravi.getByLabel("Type it again").fill("ravi-own-password");
   await ravi.getByRole("button", { name: "Save and continue" }).click();
   await expect(ravi).toHaveURL(/\/leads/);
   const nav = ravi.getByRole("navigation", { name: "Main" }).first();
@@ -285,18 +286,19 @@ test("week 8: own link, admin assignment, credits and performance", async ({ pag
   const email = `asha.${stamp}@store.test`;
   await page.getByLabel("Name").fill(name);
   await page.getByLabel(/^Email/).fill(email);
+  await page.getByLabel(/Make a temporary password/).check(); // Week 13: an invitation is the default when email works
   await page.getByRole("button", { name: "Add and make a password" }).click();
   const temporary = (await page.getByTestId("temporary-password").textContent())!.trim();
 
   // The salesperson's own space: My leads, My performance with their link.
   const asha = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   await asha.goto("/login");
-  await asha.getByLabel("Email").fill(email);
-  await asha.getByLabel("Password").fill(temporary);
+  await asha.getByLabel(/^Email/).fill(email);
+  await asha.getByLabel("Password", { exact: true }).fill(temporary);
   await asha.getByRole("button", { name: "Sign in" }).click();
   await asha.getByLabel("Current password").fill(temporary);
-  await asha.getByLabel("New password", { exact: true }).fill("asha-own-password");
-  await asha.getByLabel("New password again").fill("asha-own-password");
+  await asha.getByLabel(/^New password/).fill("asha-own-password");
+  await asha.getByLabel("Type it again").fill("asha-own-password");
   await asha.getByRole("button", { name: "Save and continue" }).click();
   await expect(asha.getByRole("heading", { name: "My leads" })).toBeVisible();
   const ashaNav = asha.getByRole("navigation", { name: "Main" }).first();
@@ -392,17 +394,18 @@ test("week 9: business name, templates, prices, alerts, lockout and catalog file
   const email = `dev.${stamp}@store.test`;
   await page.getByLabel("Name").fill(`Dev ${stamp}`);
   await page.getByLabel(/^Email/).fill(email);
+  await page.getByLabel(/Make a temporary password/).check(); // Week 13: an invitation is the default when email works
   await page.getByRole("button", { name: "Add and make a password" }).click();
   const temporary = (await page.getByTestId("temporary-password").textContent())!.trim();
   const dev = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   await dev.goto("/login");
-  await dev.getByLabel("Email").fill(email);
+  await dev.getByLabel(/^Email/).fill(email);
   for (let i = 0; i < 5; i++) {
-    await dev.getByLabel("Password").fill(`guess-${i}`);
+    await dev.getByLabel("Password", { exact: true }).fill(`guess-${i}`);
     await dev.getByRole("button", { name: "Sign in" }).click();
     await expect(dev.getByRole("alert")).toHaveText("Incorrect email or password");
   }
-  await dev.getByLabel("Password").fill(temporary);
+  await dev.getByLabel("Password", { exact: true }).fill(temporary);
   await dev.getByRole("button", { name: "Sign in" }).click();
   await expect(dev.getByRole("alert")).toContainText("Too many failed sign-ins. Try again in 15 minutes");
   await page.reload();
@@ -413,8 +416,8 @@ test("week 9: business name, templates, prices, alerts, lockout and catalog file
   await expect(row.getByText(/Locked until/)).toHaveCount(0);
   await dev.getByRole("button", { name: "Sign in" }).click();
   await dev.getByLabel("Current password").fill(temporary);
-  await dev.getByLabel("New password", { exact: true }).fill("dev-own-password");
-  await dev.getByLabel("New password again").fill("dev-own-password");
+  await dev.getByLabel(/^New password/).fill("dev-own-password");
+  await dev.getByLabel("Type it again").fill("dev-own-password");
   await dev.getByRole("button", { name: "Save and continue" }).click();
   await expect(dev.getByRole("heading", { name: "My leads" })).toBeVisible();
 
@@ -587,5 +590,104 @@ test.describe("phone", () => {
     await page.screenshot({ path: `${SHOTS}/18-phone-account.png`, fullPage: true });
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page).toHaveURL(/\/login/);
+  });
+});
+
+// ============================================================================ Week 13
+
+test.describe("week 13: accounts by email", () => {
+  type Mail = { to: string; subject: string; text: string };
+
+  async function mailFor(request: import("@playwright/test").APIRequestContext, to: string): Promise<Mail> {
+    for (let i = 0; i < 40; i++) {
+      const r = await request.get(`/api/mailbox?to=${encodeURIComponent(to)}`);
+      const mails = (await r.json()) as Mail[];
+      if (mails.length) return mails[0];
+      await new Promise((res) => setTimeout(res, 250));
+    }
+    throw new Error(`no email to ${to}`);
+  }
+
+  async function adminToken(request: import("@playwright/test").APIRequestContext): Promise<string> {
+    const r = await request.post("/api/auth/login", { form: { username: EMAIL, password: PASSWORD } });
+    return (await r.json()).access_token;
+  }
+
+  test.beforeEach(async ({ request }) => {
+    // These read codes from the test mailbox: only on test servers without email (never production).
+    test.skip((await request.get("/api/mailbox")).status() !== 200, "needs the test mailbox");
+  });
+
+  test("an invitation, from adding the person to their first sign-in", async ({ page, browser, request }) => {
+    await signIn(page);
+    await page.getByRole("navigation", { name: "Main" }).first().getByRole("link", { name: "Team" }).click();
+    await page.getByRole("button", { name: "Add a person" }).click();
+    const email = `asha.${Date.now()}@store.test`;
+    await page.getByLabel("Name").fill("Asha Invited");
+    await page.getByLabel(/^Email/).fill(email);
+    await page.getByRole("button", { name: "Add and send invitation" }).click();
+    await expect(page.getByText(`Invitation sent to ${email}`)).toBeVisible();
+    await expect(page.getByRole("row", { name: /Asha Invited/ }).getByText(/Invited · link works/)).toBeVisible();
+
+    const mail = await mailFor(request, email);
+    const link = new URL(/https?:\/\/\S+\/invite#\S+/.exec(mail.text)![0]);
+    const asha = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+    await asha.goto(link.pathname + link.hash);
+    await expect(asha.getByRole("heading", { name: "Welcome, Asha" })).toBeVisible();
+    await asha.getByLabel(/^Your password/).fill("asha chooses her own words");
+    await asha.getByLabel("Type it again").fill("asha chooses her own words");
+    await asha.getByRole("button", { name: "Set my password" }).click();
+    await expect(asha).toHaveURL(/\/login/);
+    await expect(asha.getByText("Your password is set. Sign in with it now.")).toBeVisible();
+    await expect(asha.getByLabel(/^Email/)).toHaveValue(email);
+    await asha.getByLabel("Password", { exact: true }).fill("asha chooses her own words");
+    await asha.getByRole("button", { name: "Sign in" }).click();
+    await expect(asha).toHaveURL(/\/leads/);
+    await asha.goto(link.pathname + link.hash); // used once: the link no longer works
+    await expect(asha.getByText(/expired or was already used/)).toBeVisible();
+  });
+
+  test("forgot password: a code by email, a new password, signed in", async ({ page, request }) => {
+    const token = await adminToken(request);
+    const email = `kiran.${Date.now()}@store.test`;
+    await request.post("/api/team", { headers: { Authorization: `Bearer ${token}` }, data: { email, name: "Kiran Forgot", method: "password" } });
+    await page.goto("/login");
+    await page.getByLabel(/^Email/).fill(email);
+    await page.getByRole("link", { name: "Forgot your password?" }).click();
+    await expect(page.getByRole("heading", { name: "Forgot your password?" })).toBeVisible();
+    await page.getByRole("button", { name: "Send me a code" }).click();
+    await expect(page.getByText(/we've sent it a 6-digit code/)).toBeVisible();
+    await page.getByRole("link", { name: "I have the code" }).click();
+    const code = /(\d{3}) (\d{3})/.exec((await mailFor(request, email)).subject)!.slice(1).join(" ");
+    await page.getByLabel(/Code from the email/).fill(code);
+    await page.getByLabel(/^New password/).fill("kiran remembers this one");
+    await page.getByLabel("Type it again").fill("kiran remembers this one");
+    await page.getByRole("button", { name: "Change my password" }).click();
+    await expect(page.getByText("Your password is changed. Sign in with it now.")).toBeVisible();
+    await page.getByLabel("Password", { exact: true }).fill("kiran remembers this one");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL(/\/leads/); // the reset replaced the temporary password too
+  });
+
+  test("a session that ends says so and comes back to the same page", async ({ page, request }) => {
+    await signIn(page);
+    await page.goto("/team");
+    await expect(page.getByRole("heading", { name: "Team" })).toBeVisible();
+    const token = await page.evaluate(() => localStorage.getItem("leaddesk.token"));
+    await request.post("/api/auth/logout", { headers: { Authorization: `Bearer ${token}` } }); // ended elsewhere
+    await page.reload();
+    await expect(page).toHaveURL(/\/login/);
+    await expect(page.getByText(/Your session ended/)).toBeVisible();
+    await page.getByLabel(/^Email/).fill(EMAIL);
+    await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL(/\/team$/);
+  });
+
+  test("the privacy notice is public", async ({ page }) => {
+    await page.goto("/login");
+    await page.getByRole("link", { name: "Privacy notice" }).click();
+    await expect(page.getByRole("heading", { name: "Privacy notice" })).toBeVisible();
+    await expect(page.getByText(/Data Protection Board of India/)).toBeVisible();
   });
 });

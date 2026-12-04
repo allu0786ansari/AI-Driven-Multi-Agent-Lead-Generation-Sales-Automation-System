@@ -37,6 +37,10 @@ export interface Me {
   business_name: string;
   product_category: string;
   last_login_at: string | null;
+  // Week 13
+  email_verified: boolean;
+  password_changed_at: string | null;
+  pending_email: string | null;
 }
 
 interface AuthState {
@@ -70,7 +74,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryClient.clear();
   }, [queryClient]);
 
-  useEffect(() => setUnauthorizedHandler(forget), [forget]);
+  // Week 13: the server refused the token (expired after 12 hours, signed out elsewhere, password
+  // changed): say so on the sign-in page and come back to this page afterwards.
+  useEffect(
+    () =>
+      setUnauthorizedHandler(() => {
+        rememberSessionEnded(window.location.pathname + window.location.search);
+        forget();
+      }),
+    [forget],
+  );
 
   // Plain fetch, not api(): a refusal must not call the 401 handler again.
   const tell = useCallback((path: string) => {
@@ -96,6 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(
     async (email: string, password: string) => {
       const t = await apiLogin(email, password);
+      clearEndedSession();
       queryClient.clear(); // never show the previous person's data
       setMe(null);
       setToken(t);
@@ -132,4 +146,45 @@ export function useAuth(): AuthState {
 /** Shows its children only to people with the permission. */
 export function Can({ permission, children, otherwise = null }: { permission: Permission; children: ReactNode; otherwise?: ReactNode }) {
   return <>{useAuth().can(permission) ? children : otherwise}</>;
+}
+
+const ENDED = "lead-desk:session-ended";
+// Pages a signed-out person is on: a late 401 arriving there must not replace the page they were on.
+const SIGNED_OUT_PAGES = ["/login", "/forgot-password", "/reset-password", "/invite", "/privacy", "/mailbox"];
+// Taken from storage once, kept for this page load: the sign-in page may mount more than once.
+let endedPath: string | null = null;
+
+function rememberSessionEnded(path: string): void {
+  if (SIGNED_OUT_PAGES.some((p) => path === p || path.startsWith(`${p}?`) || path.startsWith(`${p}/`))) return;
+  try {
+    sessionStorage.setItem(ENDED, path);
+  } catch {
+    /* private mode: the message is a nicety */
+  }
+}
+
+/** The page the person was on when their session ended (null if it didn't end that way).
+ *  Removed from storage (a reload later doesn't show it again) but kept until the next sign-in. */
+export function takeEndedSession(): string | null {
+  try {
+    const path = sessionStorage.getItem(ENDED);
+    if (path !== null) {
+      sessionStorage.removeItem(ENDED);
+      endedPath = path;
+    }
+  } catch {
+    /* private mode */
+  }
+  return endedPath;
+}
+
+export function clearEndedSession(): void {
+  endedPath = null;
+}
+
+/** Only paths inside the dashboard ("/leads/x"), never "//evil.com" or a full URL. */
+export function safeReturnPath(path: string | null | undefined): string | null {
+  if (!path || !path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\")) return null;
+  if (["/login", "/forgot-password", "/reset-password", "/invite"].some((p) => path.startsWith(p))) return null;
+  return path;
 }

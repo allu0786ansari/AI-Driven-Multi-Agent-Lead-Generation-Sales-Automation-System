@@ -7,11 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.db.enums import Role
 from app.db.models import User
+from app.domain.email import normalize_email
 from app.repositories.base import BusinessScopedRepository
-
-
-def normalize_email(email: str) -> str:
-    return email.strip().lower()
 
 
 class UserRepository(BusinessScopedRepository[User]):

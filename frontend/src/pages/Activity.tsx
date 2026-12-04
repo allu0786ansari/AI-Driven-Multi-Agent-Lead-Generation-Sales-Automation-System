@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { ErrorNote, PageHeader, Select, Spinner } from "../components/ui";
+import { ErrorNote, PageHeader, ScrollX, Select, Spinner } from "../components/ui";
 import { api } from "../lib/api";
 import { shortTime } from "../lib/format";
 import type { InboundEvent } from "../lib/types";
@@ -62,7 +62,7 @@ export function Activity() {
       ) : events.data.events.length === 0 ? (
         <p className="px-8 py-10 text-ink-2">Nothing has arrived yet.</p>
       ) : (
-        <div className="overflow-x-auto px-2 py-4 md:px-5">
+        <ScrollX label="Events from Meta" className="px-2 py-4 md:px-5">
           <table className="w-full min-w-[44rem] text-left text-sm">
             <thead className="text-ink-3">
               <tr className="border-b border-rule">
@@ -92,7 +92,7 @@ export function Activity() {
               })}
             </tbody>
           </table>
-        </div>
+        </ScrollX>
       )}
     </div>
   );

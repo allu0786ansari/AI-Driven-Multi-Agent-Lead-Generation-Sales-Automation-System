@@ -37,7 +37,7 @@ def test_refuses_weak_jwt_secret(env, secret: str, capsys: pytest.CaptureFixture
 def test_first_start_creates_account_and_loads_catalog_once(env, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: ANN001
     env(
         INITIAL_USER_EMAIL="owner@store.test",
-        INITIAL_USER_PASSWORD="long-enough-pw",
+        INITIAL_USER_PASSWORD="long-enough-passphrase",
         INITIAL_BUSINESS_NAME="Shop",
     )
     assert bootstrap.main([]) == 0
@@ -62,13 +62,17 @@ def test_no_account_without_credentials(env, capsys: pytest.CaptureFixture[str])
     assert "no account yet" in capsys.readouterr().out
     env(INITIAL_USER_EMAIL="owner@store.test", INITIAL_USER_PASSWORD="short")
     assert bootstrap.main([]) == 0
-    assert "at least 10 characters" in capsys.readouterr().out
+    assert "at least 15 characters" in capsys.readouterr().out
     with session_scope() as s:
         assert s.scalar(select(func.count()).select_from(User)) == 0
 
 
 def test_catalog_can_be_skipped(env) -> None:  # noqa: ANN001
-    env(INITIAL_USER_EMAIL="o@x.test", INITIAL_USER_PASSWORD="long-enough-pw", LOAD_CATALOG_ON_START="false")
+    env(
+        INITIAL_USER_EMAIL="o@x.test",
+        INITIAL_USER_PASSWORD="long-enough-passphrase",
+        LOAD_CATALOG_ON_START="false",
+    )
     bootstrap.main([])
     with session_scope() as s:
         assert s.scalar(select(func.count()).select_from(Product)) == 0

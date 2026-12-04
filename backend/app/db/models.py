@@ -59,6 +59,12 @@ class User(Base):
     token_version: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # Week 13 (D-072): when this address was proven to reach the person (an invitation
+    # accepted, a reset code or a change-of-email code used). None for older accounts.
+    email_verified_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # Week 13: when the password was last set (invitation, reset, change). An empty
+    # password_hash means "invited, no password yet": nothing signs in with it.
+    password_changed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     # Week 8 (D-045, D-046): the code in this person's WhatsApp link; customers who start a
     # chat through it become their leads. Unique in the installation; rotated by an admin.
     referral_code: Mapped[str | None] = mapped_column(String(16), unique=True)
@@ -569,3 +575,72 @@ class SystemStatus(Base):
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+
+class OutboundEmail(Base):
+    """An account email waiting to go, sent, or failed (Week 13, D-070).
+
+    Invitations, reset codes and security notices are queued here inside the request's
+    transaction and sent by the worker: the request never waits for the mail server, and a
+    "forgot password" answer takes the same time whether or not the account exists.
+    When email is not set up (no SMTP_HOST) the message is kept as "logged" for the test
+    mailbox. Bodies of sensitive emails (links and codes) are removed once sent.
+    """
+
+    __tablename__ = "outbound_emails"
+    __table_args__ = (Index(None, "status", "next_attempt_at"), Index(None, "created_at"))
+
+    email_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    business_id: Mapped[str | None] = mapped_column(ForeignKey("businesses.business_id"))
+    to_address: Mapped[str] = mapped_column(String(320))
+    purpose: Mapped[str] = mapped_column(String(32))  # invite, reset_code, password_changed, ...
+    subject: Mapped[str] = mapped_column(String(255))
+    body_text: Mapped[str] = mapped_column(Text)
+    body_html: Mapped[str] = mapped_column(Text, default="")
+    sensitive: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(16), default="queued")  # queued, sent, logged, failed
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class UserToken(Base):
+    """A one-time secret for an account (Week 13, D-072): an invitation link, a password-reset
+    code, or a code confirming a new email address.
+
+    Only a keyed hash of the secret is stored. Each is for one person and one purpose, works
+    once, expires, and is refused after too many wrong tries. Making a new one of the same
+    purpose ends the older ones.
+    """
+
+    __tablename__ = "user_tokens"
+    __table_args__ = (Index(None, "user_id", "purpose"), Index(None, "secret_hash"))
+
+    token_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.business_id"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"))
+    purpose: Mapped[str] = mapped_column(String(16))  # invite, reset, email_change
+    secret_hash: Mapped[str] = mapped_column(String(64))
+    new_email: Mapped[str | None] = mapped_column(String(255))  # email_change only
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    used_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    created_by_user_id: Mapped[str | None] = mapped_column(String(36))
+
+
+class RateLimitHit(Base):
+    """One counted request for a rate limit, e.g. "reset:ip:1.2.3.4" (Week 13).
+
+    Rows older than the longest window are pruned by the worker.
+    """
+
+    __tablename__ = "rate_limit_hits"
+    __table_args__ = (Index(None, "key", "at"),)
+
+    hit_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(String(320))
+    at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useToast } from "../components/toasts";
-import { Button, ErrorNote, Field, Input, Select, Spinner, Textarea } from "../components/ui";
+import { Button, ErrorNote, Field, Input, ScrollX, Select, Spinner, Textarea } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import type {
@@ -202,7 +202,7 @@ export function Templates() {
             ) : (
               <p className="mb-4 text-sm text-ok">Every template in use is listed with the right number of values.</p>
             )}
-            <div className="overflow-x-auto">
+            <ScrollX label="Templates">
               <table className="w-full min-w-[34rem] text-left text-sm">
                 <thead className="text-xs text-ink-3">
                   <tr>
@@ -226,7 +226,7 @@ export function Templates() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollX>
           </>
         )}
       </Block>

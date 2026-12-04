@@ -244,7 +244,7 @@ LIVE = {
     "WHATSAPP_ACCESS_TOKEN": "wa-token", "WHATSAPP_PHONE_NUMBER_ID": "PN1", "WHATSAPP_BUSINESS_ACCOUNT_ID": "WABA1",
     "WHATSAPP_DISPLAY_NUMBER": "919876543210", "META_PAGE_ID": "PAGE1", "META_PAGE_ACCESS_TOKEN": "page-token",
     "INSTAGRAM_ACCOUNT_ID": "IG1", "DASHBOARD_URL": "https://desk.shop.in", "LLM_PROVIDER": "ollama",
-    "ALERTS_MODE": "live", "SMTP_HOST": "smtp.shop.in", "ALERT_CHANNELS": "email,telegram",
+    "ALERTS_MODE": "live", "SMTP_HOST": "smtp.shop.in", "EMAIL_FROM": "desk@shop.in", "ALERT_CHANNELS": "email,telegram",
     "TELEGRAM_BOT_TOKEN": "123:abc", "EMBEDDING_PROVIDER": "ollama",
 }  # fmt: skip
 
@@ -310,6 +310,10 @@ def _ready_business(user, salesperson) -> None:  # noqa: ANN001
         s.add(Product(business_id=user.business_id, sku="K1", name="Kettle", category="Kettles", price=999))
         RETENTION.write(s, user.business_id, RetentionPolicy(erase_inactive_after_months=24))
         BASELINE.write(s, user.business_id, BaselineFigures(first_response_minutes=180))
+        from app.privacy import SECTION as PRIVACY  # Week 13
+        from app.privacy import PrivacyContact
+
+        PRIVACY.write(s, user.business_id, PrivacyContact(contact_email="privacy@shop.in"))
         status.write(s, "offsite_backup", ok=True, target="bucket x", name="backups/a.db.enc")
         status.write(s, "uptime_ping", ok=True)
         s.add(PushSubscription(business_id=user.business_id, user_id=salesperson.user_id, endpoint=FCM + "r",

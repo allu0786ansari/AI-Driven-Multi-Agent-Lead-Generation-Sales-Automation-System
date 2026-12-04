@@ -34,6 +34,7 @@ describe("Team page", () => {
   it("shows the temporary password once after adding a person", async () => {
     const calls = serve({
       "GET /api/auth/me": person("admin"),
+      "GET /api/team/email": { can_email: false, live: false, test_mailbox: false }, // no email: a temporary password
       "GET /api/team": [],
       "POST /api/team": {
         member: member({ user_id: "u-new", email: "priya@shop.in", name: "Priya", must_change_password: true }),
@@ -43,13 +44,68 @@ describe("Team page", () => {
     wrap(<Team />);
     await userEvent.click(await screen.findByRole("button", { name: "Add a person" }));
     await userEvent.type(screen.getByLabelText("Name"), "Priya");
-    await userEvent.type(screen.getByLabelText(/Email/), "priya@shop.in");
+    await userEvent.type(screen.getByLabelText(/^Email/), "priya@shop.in");
     await userEvent.click(screen.getByRole("button", { name: "Add and make a password" }));
     expect(await screen.findByTestId("temporary-password")).toHaveTextContent("k7mq-x2fa-9hte");
     expect(screen.getByText("Give these to Priya")).toBeInTheDocument();
-    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ email: "priya@shop.in", name: "Priya", role: "salesperson" });
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ email: "priya@shop.in", name: "Priya", role: "salesperson", method: "password" });
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByTestId("temporary-password")).toBeNull();
+  });
+});
+
+describe("Team page, Week 13: invitations by email", () => {
+  it("invites by email by default when email works, and nothing secret is shown", async () => {
+    const calls = serve({
+      "GET /api/auth/me": person("admin"),
+      "GET /api/team/email": { can_email: true, live: true, test_mailbox: false },
+      "GET /api/team": [],
+      "POST /api/team": { member: member({ user_id: "u-new", email: "priya@gmail.com", name: "Priya", invited: true }), temporary_password: null, invited: true },
+    });
+    wrap(<Team />);
+    await userEvent.click(await screen.findByRole("button", { name: "Add a person" }));
+    await userEvent.type(screen.getByLabelText("Name"), "Priya");
+    await userEvent.type(screen.getByLabelText(/^Email/), "priya@gmial.com");
+    await userEvent.click(await screen.findByRole("button", { name: "priya@gmail.com" })); // "Did you mean ...?"
+    await userEvent.click(await screen.findByRole("button", { name: "Add and send invitation" }));
+    expect(await screen.findByText("Invitation sent to priya@gmail.com")).toBeInTheDocument();
+    expect(screen.queryByTestId("temporary-password")).toBeNull();
+    expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({ email: "priya@gmail.com", method: "invite" });
+  });
+
+  it("a bad email can't be sent and says why", async () => {
+    serve({ "GET /api/auth/me": person("admin"), "GET /api/team/email": { can_email: true, live: true, test_mailbox: false }, "GET /api/team": [] });
+    wrap(<Team />);
+    await userEvent.click(await screen.findByRole("button", { name: "Add a person" }));
+    const box = screen.getByLabelText(/^Email/);
+    await userEvent.type(box, "priya@shop");
+    await userEvent.tab();
+    expect(await screen.findByText("The part after @ should look like gmail.com or shop.co.in")).toBeInTheDocument();
+    expect(box).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("button", { name: "Add and send invitation" })).toBeDisabled();
+  });
+
+  it("shows open invitations with send again, and offers a reset code by email", async () => {
+    const soon = new Date(Date.now() + 50 * 3600_000).toISOString();
+    const calls = serve({
+      "GET /api/auth/me": person("admin"),
+      "GET /api/team/email": { can_email: true, live: true, test_mailbox: false },
+      "GET /api/team": [
+        member({ user_id: "u-new", email: "kiran@shop.in", name: "Kiran", invited: true, invite_expires_at: soon }),
+        member({ user_id: "u-ravi", email: "ravi@shop.in", name: "Ravi" }),
+      ],
+      "POST /api/team/u-new/invite": member({ user_id: "u-new", email: "kiran@shop.in", invited: true, invite_expires_at: soon }),
+      "POST /api/team/u-ravi/reset-password": { member: member({ user_id: "u-ravi", email: "ravi@shop.in", name: "Ravi" }), temporary_password: null, emailed: true },
+    });
+    wrap(<Team />);
+    const rows = await screen.findAllByRole("row");
+    expect(within(rows[1]).getByText("Invited · link works 2 more days")).toBeInTheDocument();
+    expect(within(rows[1]).queryByRole("button", { name: /reset code/ })).toBeNull();
+    await userEvent.click(within(rows[1]).getByRole("button", { name: "Send again" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/team/u-new/invite")).toBe(true));
+    await userEvent.click(await within(rows[2]).findByRole("button", { name: "Email a reset code" }));
+    expect(await screen.findByText("Reset code sent to ravi@shop.in")).toBeInTheDocument();
+    expect(calls.find((c) => c.url === "/api/team/u-ravi/reset-password")?.body).toEqual({ method: "email" });
   });
 });
 

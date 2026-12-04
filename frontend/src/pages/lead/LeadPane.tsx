@@ -129,7 +129,8 @@ export function LeadPane() {
           </p>
         )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        {/* Week 13: keyboard users can focus the messages and scroll them with the arrow keys (WCAG 2.1.1) */}
+        <div className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2" tabIndex={0} role="group" aria-label="Messages">
           <Conversation lead={l} me={me?.email} />
         </div>
         <Composer key={l.lead_id} lead={l} />

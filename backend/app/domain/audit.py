@@ -27,6 +27,19 @@ class AuditAction(StrEnum):
     LOGIN_UNLOCKED = "team.login_unlocked"  # an admin cleared a lock
     ALERT_PREFERENCES_CHANGED = "alerts.preferences_changed"  # someone changed their own alert settings
     CATALOG_IMPORTED = "catalog.imported"
+    # Week 13: accounts by email (D-072)
+    INVITE_SENT = "team.invite_sent"  # also a resend
+    INVITE_CANCELLED = "team.invite_cancelled"
+    INVITE_ACCEPTED = "auth.invite_accepted"  # the person chose their password from the email link
+    RESET_EMAIL_SENT = "team.reset_email_sent"  # an admin sent someone a reset code
+    RESET_REQUESTED = "auth.reset_requested"  # "Forgot password?" for an existing account
+    PASSWORD_RESET_BY_CODE = "auth.password_reset_by_code"
+    RESET_CODE_BLOCKED = "auth.reset_code_blocked"  # too many wrong codes: that code stops working
+    EMAIL_CHANGE_REQUESTED = "auth.email_change_requested"
+    EMAIL_CHANGED = "auth.email_changed"
+    PROFILE_CHANGED = "auth.profile_changed"  # own name
+    EMAIL_VERIFIED = "auth.email_verified"  # confirmed an address that was never proven
+    LEAD_EXPORTED = "lead.exported"  # a copy of a customer's data was downloaded (right of access)
 
 
 # ------------------------------------------------------------ Week 10: reading the log
@@ -62,9 +75,21 @@ LABELS: dict[str, str] = {
     AuditAction.LEAD_ERASED: "Personal data erased",
     AuditAction.ALERT_PREFERENCES_CHANGED: "Alert settings changed",
     AuditAction.NURTURE_RUN: "Follow-ups run",
+    AuditAction.INVITE_SENT: "Invitation sent",
+    AuditAction.INVITE_CANCELLED: "Invitation cancelled",
+    AuditAction.INVITE_ACCEPTED: "Invitation accepted",
+    AuditAction.RESET_EMAIL_SENT: "Reset code sent",
+    AuditAction.RESET_REQUESTED: "Asked for a reset code",
+    AuditAction.PASSWORD_RESET_BY_CODE: "Password reset by code",
+    AuditAction.RESET_CODE_BLOCKED: "Reset code blocked",
+    AuditAction.EMAIL_CHANGE_REQUESTED: "Asked to change email",
+    AuditAction.EMAIL_CHANGED: "Email changed",
+    AuditAction.PROFILE_CHANGED: "Changed own name",
+    AuditAction.EMAIL_VERIFIED: "Email confirmed",
+    AuditAction.LEAD_EXPORTED: "Customer data downloaded",
 }
 
-_FIELD = {"max_open_leads": "open-lead limit", "name": "name", "role": "role"}
+_FIELD = {"max_open_leads": "open-lead limit", "name": "name", "role": "role", "email_address": "email"}
 
 
 def category_of(action: str) -> str:
@@ -170,6 +195,31 @@ def describe(
         email = "email on" if d.get("email_on") else "email off"
         telegram = "Telegram on" if d.get("telegram") else "Telegram off"
         return f"{actor} changed their alert settings ({email}, {telegram})"
+    if action == AuditAction.INVITE_SENT:
+        again = " again" if d.get("resend") else ""
+        return f"{actor} sent {who} an invitation{again} by email"
+    if action == AuditAction.INVITE_CANCELLED:
+        return f"{actor} cancelled {who}'s invitation"
+    if action == AuditAction.INVITE_ACCEPTED:
+        return f"{actor} accepted the invitation and chose a password"
+    if action == AuditAction.RESET_EMAIL_SENT:
+        return f"{actor} sent {who} a password reset code by email"
+    if action == AuditAction.RESET_REQUESTED:
+        return f"{actor} asked for a password reset code"
+    if action == AuditAction.PASSWORD_RESET_BY_CODE:
+        return f"{actor} reset their password with a code sent by email"
+    if action == AuditAction.RESET_CODE_BLOCKED:
+        return f"{who}'s reset code stopped working after {d.get('attempts', 'several')} wrong tries"
+    if action == AuditAction.EMAIL_CHANGE_REQUESTED:
+        return f"{actor} asked to change their email to {d.get('new_email', 'a new address')}"
+    if action == AuditAction.EMAIL_CHANGED:
+        return f"{actor} changed their email from {d.get('old', '?')} to {d.get('new', '?')}"
+    if action == AuditAction.LEAD_EXPORTED:
+        return f"{actor} downloaded the data of {target or 'a lead'} (a copy for the customer)"
+    if action == AuditAction.EMAIL_VERIFIED:
+        return f"{actor} confirmed their email {d.get('email', '')}".rstrip()
+    if action == AuditAction.PROFILE_CHANGED:
+        return f"{actor} changed their name: {_value(d.get('old'))} → {_value(d.get('new'))}"
     if action == AuditAction.NURTURE_RUN:
         return f"{actor} ran follow-ups now: {d.get('sent', 0)} sent"
     return f"{actor}: {action}"

@@ -12,6 +12,8 @@ from app.auth.security import (
     create_access_token,
     decode_access_token,
     hash_password,
+    needs_rehash,
+    rehash,
     validate_password,
     verify_password,
 )
@@ -144,6 +146,8 @@ class AuthService:
             return self._fail(guard, email, ip, user)
         guard.record(email, ip, SignInOutcome.SUCCESS, now)
         user.last_login_at = now
+        if needs_rehash(user.password_hash):  # Week 13: move a pre-v2 hash to the new scheme
+            user.password_hash = rehash(password)
         self._audit(user, AuditAction.LOGIN)
         return self.issue_token(user)
 
@@ -174,11 +178,15 @@ class AuthService:
             raise RuleViolation("Your current password is not correct")
         if current == new:
             raise RuleViolation("Choose a password different from the current one")
-        validate_password(new, user.email)
-        user.password_hash = hash_password(new)  # raises PasswordPolicyError if too short/long
+        validate_password(new, user.email, name=user.name, business=user.business.business_name)
+        user.password_hash = hash_password(new)
         user.must_change_password = False
+        user.password_changed_at = utcnow()
         user.token_version += 1
         AuditService(self._session, principal, self._ip).record(
             AuditAction.PASSWORD_CHANGED, target_type="user", target_id=user.user_id
         )
+        from app.services.accounts import AccountService  # Week 13: tell them by email
+
+        AccountService(self._session, self._ip).notify_password_changed(user, "You changed it in Lead desk")
         return self.issue_token(user)

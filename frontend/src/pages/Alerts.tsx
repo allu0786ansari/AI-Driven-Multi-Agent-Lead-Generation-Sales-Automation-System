@@ -6,11 +6,11 @@ import { shortTime } from "../lib/format";
 import type { Notification } from "../lib/types";
 
 const KIND: Record<Notification["kind"], { label: string; color: string }> = {
-  hot_lead: { label: "Hot lead", color: "var(--hot)" },
-  handoff: { label: "Needs a person", color: "var(--warm)" },
+  hot_lead: { label: "Hot lead", color: "var(--hot-text)" },
+  handoff: { label: "Needs a person", color: "var(--warm-text)" },
   customer_replied: { label: "Customer replied", color: "var(--ink-2)" },
   message_failed: { label: "Not delivered", color: "var(--danger)" },
-  lead_assigned: { label: "Given to you", color: "var(--ok)" },
+  lead_assigned: { label: "Given to you", color: "var(--ok-text)" },
   system: { label: "System", color: "var(--ink)" },
 };
 const OTHER = { label: "Alert", color: "var(--ink-2)" }; // a kind this version doesn't know yet

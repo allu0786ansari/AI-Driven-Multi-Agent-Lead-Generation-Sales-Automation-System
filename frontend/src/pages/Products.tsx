@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Plus, Search, Upload } from "lucide-react";
 import { useDeferredValue, useRef, useState, type FormEvent } from "react";
 import { useToast } from "../components/toasts";
-import { Button, Empty, ErrorNote, Field, Input, PageHeader, Select, Spinner, Textarea } from "../components/ui";
+import { Button, Empty, ErrorNote, Field, Input, PageHeader, ScrollX, Select, Spinner, Textarea } from "../components/ui";
 import { api, download } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatINR } from "../lib/format";
@@ -103,7 +103,7 @@ export function Products() {
             {q ? "Try another word." : "Add your first product, or import your catalog from a CSV or JSON file (Import)."}
           </Empty>
         ) : (
-          <div className="overflow-x-auto px-2 pb-8 md:px-5">
+          <ScrollX label="Products" className="px-2 pb-8 md:px-5">
             <table className="w-full min-w-[40rem] text-left text-sm">
               <thead className="text-ink-3">
                 <tr className="border-b border-rule">
@@ -138,7 +138,7 @@ export function Products() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollX>
         )}
         <SearchCheck />
       </div>

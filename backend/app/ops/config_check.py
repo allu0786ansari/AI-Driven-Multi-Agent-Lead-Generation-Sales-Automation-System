@@ -58,6 +58,25 @@ def findings(s: Settings) -> list[Finding]:
             )
     for text in offsite.problems(s):
         error("OFFSITE_BACKUP", text)
+    # Week 13: account emails
+    from app.domain.email import EmailProblem, validate_email
+    from app.mail import outbox
+
+    if s.smtp_host and not outbox.sender_address(s):
+        error("EMAIL_FROM", "SMTP_HOST is set but there is no sender address: set EMAIL_FROM.")
+    sender = outbox.sender_address(s)
+    if sender:
+        from email.utils import parseaddr
+
+        try:
+            validate_email(parseaddr(sender)[1])
+        except EmailProblem as exc:
+            error("EMAIL_FROM", f"EMAIL_FROM is not a valid address ({exc}).")
+    if s.test_mailbox and s.app_env == "production":
+        error(
+            "TEST_MAILBOX",
+            "TEST_MAILBOX=true shows sign-in codes to anyone who opens /mailbox; never in production.",
+        )
 
     # ---- not ready for real customers
     if s.meta_api_mode == "fake":
@@ -91,6 +110,12 @@ def findings(s: Settings) -> list[Finding]:
         warning(
             "ALERTS_MODE",
             "Alerts are only written to the log (ALERTS_MODE=log): nobody is emailed or messaged.",
+        )
+    if not outbox.email_live(s):
+        warning(
+            "SMTP_HOST",
+            'Account emails are not sent (no SMTP_HOST): invitations and "forgot password" codes can\'t '
+            "reach people. Add people with a temporary password until it is set up.",
         )
     if not s.healthcheck_ping_url:
         warning(

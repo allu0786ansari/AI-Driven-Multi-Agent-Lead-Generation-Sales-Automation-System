@@ -46,12 +46,12 @@ const FILTERS = ["category", "actor_user_id", "target_id", "from_date", "to_date
 
 const TONE: Record<string, string> = {
   sign_in: "var(--ink-2)",
-  team: "var(--warm)",
+  team: "var(--warm-text)",
   settings: "var(--chart)",
-  catalog: "var(--ok)",
-  leads: "var(--hot)",
+  catalog: "var(--ok-text)",
+  leads: "var(--hot-text)",
   alerts: "var(--ink-2)",
-  follow_ups: "var(--ok)",
+  follow_ups: "var(--ok-text)",
 };
 
 /** Who changed what, for admins (Week 10, D-054): filters, plain words, CSV, and the chain check. */
@@ -182,7 +182,7 @@ export function Audit() {
                       </button>
                     )}
                     {Object.keys(r.detail).length > 0 && (
-                      <pre className="max-w-full overflow-x-auto rounded bg-sheet-2 p-2 text-[11px] whitespace-pre-wrap">{JSON.stringify(r.detail, null, 2)}</pre>
+                      <pre className="max-w-full rounded bg-sheet-2 p-2 text-[11px] whitespace-pre-wrap [overflow-wrap:anywhere]">{JSON.stringify(r.detail, null, 2)}</pre>
                     )}
                   </div>
                 </details>

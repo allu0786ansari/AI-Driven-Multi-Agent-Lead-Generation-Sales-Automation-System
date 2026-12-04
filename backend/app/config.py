@@ -133,6 +133,15 @@ class Settings(BaseSettings):
     smtp_starttls: bool = True
     alert_email_from: str = ""
     alert_email_to: str = ""
+    # ---- Week 13: account emails (invitations, reset codes, security notices; D-070) ----
+    # Sent whenever SMTP_HOST is set, whatever ALERTS_MODE says. From: EMAIL_FROM, else
+    # ALERT_EMAIL_FROM, else SMTP_USERNAME. Without SMTP_HOST they are kept for the test mailbox.
+    email_from: str = ""
+    # The test mailbox (/mailbox) shows emails that were not sent, codes included, to anyone who
+    # opens it. Empty: on outside production while email is not set up. Never on with live Meta.
+    test_mailbox: bool | None = None
+    invite_valid_hours: int = Field(default=72, ge=1, le=24 * 14)
+    reset_code_minutes: int = Field(default=15, ge=5, le=60)
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
     telegram_api_base_url: str = "https://api.telegram.org"
@@ -181,6 +190,10 @@ class Settings(BaseSettings):
     # Interactive API docs at /docs. Empty = on, except when APP_ENV=production.
     api_docs: bool | None = None
     max_request_mb: float = 5.0  # larger request bodies are refused (413)
+    # Week 13 (D-073): requests per minute per session (or per address signed out) and for
+    # webhooks per address; over it: 429. 0 switches a limit off.
+    api_rate_limit_per_minute: int = Field(default=600, ge=0)
+    webhook_rate_limit_per_minute: int = Field(default=2400, ge=0)
     log_file: str = ""  # also write the log to this file, rotated at 10 MB, 5 kept
 
     # Encrypted copies of the daily backup somewhere other than this machine
@@ -245,10 +258,10 @@ class Settings(BaseSettings):
             raise ValueError(f"unknown time zone {v!r} (example: Asia/Kolkata)") from exc
         return v
 
-    @field_validator("api_docs", mode="before")
+    @field_validator("api_docs", "test_mailbox", mode="before")
     @classmethod
     def _blank_is_default(cls, v: object) -> object:
-        return None if isinstance(v, str) and not v.strip() else v  # "API_DOCS=" in .env
+        return None if isinstance(v, str) and not v.strip() else v  # "API_DOCS=", "TEST_MAILBOX=" in .env
 
     @field_validator("alert_channels", mode="before")
     @classmethod

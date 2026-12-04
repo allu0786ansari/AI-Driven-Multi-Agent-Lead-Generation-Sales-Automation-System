@@ -61,6 +61,9 @@ Guide: [deployment.md](deployment.md).
 2. **Off-site backups** to Backblaze B2, Cloudflare R2 or S3 (deployment.md). Then run the restore
    drill once.
 3. **Uptime monitor:** a free healthchecks.io check; its URL in `HEALTHCHECK_PING_URL`.
+4. **Account emails** (invitations, reset codes): SMTP in `backend/.env` plus `EMAIL_FROM`, an
+   address on your own domain (deployment.md, "Account emails"). These are sent even while alerts
+   are still in test mode.
 
 ## Step 5 - The business in the dashboard (1 hour)
 
@@ -70,10 +73,13 @@ Guide: [deployment.md](deployment.md).
   - Questions and scoring: what makes a lead hot for you.
   - Follow-ups: the offer text.
   - Who gets alerts.
-- **Team:** add each salesperson and **a second admin**. Each gets a temporary password and
-  chooses their own. Set `WHATSAPP_DISPLAY_NUMBER` so their own WhatsApp links and QR codes work.
+- **Team:** add each salesperson and **a second admin**. Each gets an invitation email and
+  chooses their own password. Set `WHATSAPP_DISPLAY_NUMBER` so their own WhatsApp links and QR codes work.
 - **Settings -> Customer data:** decide how long to keep customers who stop writing (ask your
   lawyer).
+- **Settings -> Privacy notice:** who customers contact about their data. Then read your notice at
+  `https://<your address>/privacy`, have it reviewed, and use that address as the privacy link
+  Meta's lead forms ask for.
 - **Settings -> Before automation:** enter what you measured before (first-reply time, how many
   reply, how many buy). Analytics will compare.
 

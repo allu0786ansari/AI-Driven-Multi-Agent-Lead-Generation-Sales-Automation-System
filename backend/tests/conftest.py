@@ -22,6 +22,7 @@ os.environ.update(
         "WORKER_MAX_ATTEMPTS": "3",
         "SHEETS_MODE": "off",
         "ALERTS_MODE": "log",
+        "API_RATE_LIMIT_PER_MINUTE": "100000",  # tests call fast; test_week13 checks the real limit
     }
 )
 

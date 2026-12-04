@@ -18,11 +18,13 @@ from app.api.alerts import push_router
 from app.api.alerts import router as alerts_router
 from app.api.analytics import router as analytics_router
 from app.api.audit import router as audit_router
-from app.api.errors import register_error_handlers
+from app.api.errors import register_error_handlers, unexpected_error
 from app.api.leads import router as leads_router
+from app.api.mailbox import router as mailbox_router
 from app.api.notifications import router as notifications_router
 from app.api.nurture import router as nurture_router
 from app.api.performance import router as performance_router
+from app.api.privacy import router as privacy_router
 from app.api.products import router as products_router
 from app.api.settings_api import router as settings_router
 from app.api.system import router as system_router
@@ -34,7 +36,8 @@ from app.config import get_settings
 from app.db.session import get_engine
 from app.logging_config import configure_logging, new_trace_id, trace_id_var
 from app.ops import config_check
-from app.security import SecurityMiddleware
+from app.ratelimit import RateLimitMiddleware
+from app.security import BODY_TOO_LARGE, SecurityMiddleware
 from app.web import mount_dashboard
 from app.webhooks.routes import router as webhooks_router
 from app.worker.processor import Worker
@@ -96,11 +99,21 @@ def create_app() -> FastAPI:
         token = trace_id_var.set(trace_id[:32])
         try:
             response = await call_next(request)
+        except Exception as exc:  # noqa: BLE001 - Week 13: one JSON answer with the trace ID, logged
+            if request.scope.get(BODY_TOO_LARGE):
+                raise  # SecurityMiddleware answers 413
+            response = unexpected_error(exc, trace_id[:32])
         finally:
             trace_id_var.reset(token)
         response.headers["X-Request-ID"] = trace_id[:32]
         return response
 
+    # Week 13 (D-073): requests per minute per session / address; inside the security headers.
+    app.add_middleware(
+        RateLimitMiddleware,
+        api_per_minute=settings.api_rate_limit_per_minute,
+        webhook_per_minute=settings.webhook_rate_limit_per_minute,
+    )
     # Outermost: security headers on every answer, and the request size limit (D-058).
     app.add_middleware(SecurityMiddleware, max_body_bytes=int(settings.max_request_mb * 1024 * 1024))
 
@@ -119,6 +132,8 @@ def create_app() -> FastAPI:
     app.include_router(team_router)
     app.include_router(performance_router)
     app.include_router(audit_router)
+    app.include_router(mailbox_router)  # Week 13: only answers when the test mailbox is on
+    app.include_router(privacy_router)  # Week 13: the public privacy notice
     app.include_router(webhooks_router)
     app.include_router(ws_router)
     mount_dashboard(app, settings.frontend_dist)  # last: catch-all for the React app

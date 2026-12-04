@@ -503,6 +503,36 @@ class GoLiveCheck:
                 )
         else:
             self._add(area, "smtp", "Email server", "skip", "No SMTP_HOST: no email alerts")
+        # Week 13: invitations, "forgot password" codes and security notices
+        from app.mail import outbox
+
+        if not outbox.email_live(c):
+            self._add(
+                area,
+                "account_emails",
+                "Account emails",
+                "bad",
+                'No SMTP_HOST: invitations and "forgot password" codes can\'t reach people',
+                "Set SMTP_HOST, SMTP_USERNAME, SMTP_PASSWORD and EMAIL_FROM in backend/.env.",
+            )
+        else:
+            account_ok = email_ok
+            if not email_ok and "email" not in c.alert_channels:
+                try:
+                    self._smtp_login(c)
+                    account_ok = True
+                except (OSError, smtplib.SMTPException):
+                    account_ok = False
+            self._add(
+                area,
+                "account_emails",
+                "Account emails",
+                "ok" if account_ok else "bad",
+                f"Invitations and reset codes go by email from {outbox.sender_address(c)}"
+                if account_ok
+                else "The email server refused the sign-in: invitations and reset codes can't be sent",
+                "" if account_ok else "Check SMTP_* and EMAIL_FROM in backend/.env.",
+            )
         if c.telegram_bot_token and "telegram" in c.alert_channels:
             try:
                 with self._http() as http:
@@ -677,6 +707,20 @@ class GoLiveCheck:
             c.whatsapp_display_number
             or "WHATSAPP_DISPLAY_NUMBER is not set: own links and QR codes don't work",
             "" if c.whatsapp_display_number else "Set WHATSAPP_DISPLAY_NUMBER (e.g. 919876543210).",
+        )
+        from app.privacy import SECTION as PRIVACY  # Week 13
+
+        privacy = PRIVACY.load(self._s, self._bid)
+        reachable = bool(privacy.contact_email or privacy.contact_phone)
+        self._add(
+            area,
+            "privacy",
+            "Privacy notice",
+            "ok" if reachable else "warn",
+            f"Contact: {privacy.contact_email or privacy.contact_phone}"
+            if reachable
+            else "No contact for privacy questions on the notice customers see (/privacy)",
+            "" if reachable else "Settings -> Privacy notice.",
         )
         baseline = BASELINE.is_saved(self._s, self._bid)
         self._add(

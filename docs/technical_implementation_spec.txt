@@ -1,9 +1,33 @@
 TECHNICAL IMPLEMENTATION SPECIFICATION
 AI-Driven Multi-Agent Lead Generation & Sales Automation System
 ==================================================================
-Revision 14 - 6 December 2026 (Week 12 build - go-live readiness: phone
-app with push notifications, go-live checklist, before/after comparison)
+Revision 15 - 7 December 2026 (Week 13 build - baseline release
+requirements: accounts by email, password rules, rate limits, error
+handling, privacy notice, screen-size and accessibility tests)
 (Companion document to: project_proposal_ai_lead_gen_agent.txt)
+
+
+REVISION 15 NOTES (Week 13 build - see docs/DECISIONS.md D-070 to D-075,
+docs/release_checklist.md)
+----------------------------------------------------------------
+- Section 1: app/domain/email.py (one email rule); app/mail (account
+  emails through a queue, SMTP, test mailbox); AccountService and
+  RateLimiter; RateLimitMiddleware; app/privacy.py; zxcvbn-ts strength
+  meter and @axe-core/playwright in the dashboard.
+- Section 3.2: /api/auth/forgot, /reset, /invite/check, /invite/accept,
+  /password-check, PATCH /api/auth/me, /email, /email/confirm,
+  /email/verify, /email/verify/confirm; /api/team/email,
+  POST/DELETE /api/team/{id}/invite; /api/team accepts method and
+  email; reset-password accepts method; GET /api/leads/{id}/export;
+  GET /api/privacy; GET/PUT /api/settings/privacy; GET /api/mailbox
+  (outside production). Every route rate-limited (429); unexpected
+  errors answer {detail, trace_id}.
+- Section 4.23 (new): outbound_emails, user_tokens, rate_limit_hits;
+  users.email_verified_at, users.password_changed_at (migration 0013).
+- Section 5: Week 13 done.
+- Section 11: NIST SP 800-63B-4 passwords (15-128), v2 hashes, reset by
+  emailed code, invitations, change of email at both addresses, rate
+  limits on every route, privacy notice and data copy, breach plan.
 
 
 REVISION 14 NOTES (Week 12 build - see docs/DECISIONS.md D-066 to D-068,
@@ -314,6 +338,11 @@ Code design (Rev 9):   Layered: app/domain (roles, permissions, Principal,
                        worker /sw.js); Web Push (RFC 8291 aes128gcm, RFC
                        8292 VAPID) as an alert channel; GoLiveCheck;
                        BaselineComparison (D-066 - D-068).
+                       Rev 15: domain/email.py; mail/ (outbox,
+                       templates, SMTP, test mailbox); AccountService,
+                       RateLimiter, RateLimitMiddleware; privacy.py;
+                       dashboard: @zxcvbn-ts (strength meter, lazy),
+                       @axe-core/playwright (D-070 - D-075).
                        Rev 13: app/ops - SystemHealth, OffsiteTarget
                        (folder / S3 via boto3), OpsJobs, RetentionPolicy;
                        SecurityMiddleware (D-058 - D-061).
@@ -458,8 +487,9 @@ Logging:               Structured JSON logs with a per-lead trace ID;
 
 
 3.2 Frontend-facing API (dashboard -> backend)
-  Every route below except login, me, password and health requires a
-  named permission (Rev 9, D-043): Admin has all; Salesperson has
+  Every route below except login, me, password, health and the Rev 15
+  account routes (forgot, reset, invite, password-check, privacy,
+  mailbox) requires a named permission (Rev 9, D-043): Admin has all; Salesperson has
   leads.view (own leads only), leads.work, catalog.view,
   templates.view, notifications, performance.own (Rev 10, D-045).
   Others get 403. Admin-only: leads.view_all, leads.assign,
@@ -553,6 +583,40 @@ Logging:               Structured JSON logs with a per-lead trace ID;
       - {max_open_leads (default 15), work_from_hour (10),
         work_until_hour (19)}; every change is audited
 
+  Accounts by email (Rev 15, D-070 - D-072). Public, rate-limited:
+  POST /api/auth/forgot {email} -> always the same message; a 6-digit
+        code is emailed if the account exists (15 min, 5 tries)
+  POST /api/auth/reset {email, code, new_password} -> message; 400 for
+        a wrong or expired code; every session ends
+  POST /api/auth/invite/check {token} -> {email, name, business_name,
+        expires_at}; 410 when used, cancelled or expired
+  POST /api/auth/invite/accept {token, password} -> {email, message}
+  POST /api/auth/password-check {password, email, name, business} ->
+        {ok, problems[], min_length 15, max_length 128}; nothing stored
+  GET  /api/privacy -> the privacy notice {business_name, updated_at,
+        contact, sections[{heading, paragraphs[]}]}
+  GET  /api/mailbox?to= -> emails kept instead of sent; 404 in
+        production or when TEST_MAILBOX is off
+  Signed in:
+  PATCH /api/auth/me {name}
+  POST /api/auth/email {new_email, current_password} -> {pending_email,
+        message}; codes to both addresses
+  POST /api/auth/email/confirm {code_new, code_old} -> new token
+  POST /api/auth/email/verify, /email/verify/confirm {code}
+  /api/auth/me adds email_verified, password_changed_at, pending_email.
+  Team (team.manage): GET /api/team/email -> {can_email, mailbox};
+  POST /api/team adds method "invite" (default) | "password";
+  CredentialsOut: temporary_password (optional), invited, emailed;
+  PATCH /api/team/{id} accepts email; POST /api/team/{id}/reset-password
+  {method "email" | "password"}; POST/DELETE /api/team/{id}/invite
+  (send again / cancel). Members add invited, invite_expires_at,
+  email_verified.
+  GET  /api/leads/{id}/export (leads.erase): the customer's data as JSON
+  GET/PUT /api/settings/privacy: {contact_name, contact_email,
+        contact_phone, postal_address, extra}
+  Every /api route: 429 with Retry-After over 600 a minute per session
+  or address (webhooks 2,400); unexpected errors: 500 {detail,
+  trace_id}.
   GET  /api/system/golive                 (Rev 14, D-067, system.view)
       - {ready, checked_at, counts {ok, warn, bad, skip}, items: [{area,
         key, label, status ok|warn|bad|skip, detail, fix}]}; areas:
@@ -1089,6 +1153,20 @@ BusinessScopedRepository, which applies the filter to every query.
   "push" have the subscription_id as address. The VAPID key pair is in
   system_status ("web_push_vapid"), so it is in backups.
 
+4.23 Accounts by email (Rev 15, D-070 - D-072, migration 0013)
+  outbound_emails: email_id, business_id, to_address, purpose, subject,
+  body_text, body_html, sensitive, status (queued | sent | logged |
+  failed), attempts, next_attempt_at, last_error, created_at, sent_at.
+  Sensitive bodies are replaced after sending.
+  user_tokens: token_id, user_id, purpose (invite | reset | email_new |
+  email_old | verify), secret_hash (HMAC-SHA256), new_email, tries,
+  expires_at, used_at, created_at. A new token ends older ones of the
+  same purpose; pruned 30 days after expiry.
+  rate_limit_hits: key, at (the account flows' limits).
+  users gains email_verified_at and password_changed_at; password_hash
+  may be empty (invited, not yet accepted) and starts "v2:" for new
+  hashes. business_settings adds "privacy".
+
 4.8 note (Rev 11): business_settings keys add "messaging", "templates",
   "rates", "alerts", "assignment" (Week 8); the business name stays on
   the businesses row.
@@ -1242,6 +1320,17 @@ Week 12 - Go-live readiness                        (done, Rev 14)
   - Before and now: baseline figures next to the period's (D-068)
   Build side complete; what is left is the business's own steps
   (docs/go_live.md).
+Week 13 - Baseline release requirements           (done, Rev 15)
+  - Email validation; account emails through a queue; test mailbox
+    (D-070)
+  - NIST SP 800-63B-4 passwords, strength meter (D-071)
+  - Invitations, forgot password by emailed code, change of email,
+    notices (D-072)
+  - Rate limits on every route; one answer for unexpected errors; crash
+    screen, 404, offline banner (D-073)
+  - Privacy notice and a customer's copy of their data (D-074)
+  - Every page at 8 screen sizes and WCAG 2.2 AA in the browser tests
+    (D-075); all 18 requirements in docs/release_checklist.md
 
 
 6. NOTES ON PRODUCTION MIGRATION (kept in sync with proposal Section 6)
@@ -1550,6 +1639,22 @@ Instagram / Facebook
   customer's events stay in order, keyed by their number or ID). Load
   test with a 20 s model: 10 simultaneous customers answered within 3
   minutes at 1, within 1 minute at 4.
+- Passwords (Rev 15, D-071): NIST SP 800-63B-4 - 15 to 128 characters
+  (NFC), no composition rules or expiry, blocklist (~47,000), runs and
+  repeats, the person's email, name or business. Hash "v2:" = bcrypt
+  (cost 12) over base64(SHA-256(password)); older hashes upgraded at
+  sign-in.
+- Accounts by email (Rev 15, D-072): invitation links (256-bit, URL
+  fragment, once, 72 h); reset codes (6 digits, 15 min, 5 tries, same
+  answer for unknown emails, 5/h per email, 10/h per address); change
+  of email needs the password and codes at both addresses; secrets
+  stored as HMAC hashes; every change ends sessions and is notified.
+- Rate limits (Rev 15, D-073): every /api route, per session or
+  address, in memory (one process); unexpected errors never show
+  internals, only a trace ID.
+- Privacy (Rev 15, D-074): public notice from the settings (DPDP Act
+  2023, Rules 2025); a customer's copy of their data; breach plan in
+  docs/security_review.md.
 - Sign-in lockout (Rev 11, D-052): 5 wrong passwords in a row lock an
   email for 15 minutes (1 hour from 10, a day from 15), unknown emails
   alike; 30 failures from one address in 15 minutes refuse it. While

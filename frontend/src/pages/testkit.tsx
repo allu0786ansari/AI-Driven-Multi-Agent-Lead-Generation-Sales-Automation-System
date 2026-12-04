@@ -29,6 +29,9 @@ export function person(role: "admin" | "salesperson"): Me {
     business_name: "Sharma Kitchen",
     product_category: "Kitchen",
     last_login_at: null,
+    email_verified: true,
+    password_changed_at: null,
+    pending_email: null,
   };
 }
 

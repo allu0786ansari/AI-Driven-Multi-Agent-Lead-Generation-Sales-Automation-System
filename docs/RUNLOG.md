@@ -1811,3 +1811,30 @@ in the browser, and a working start from scratch.
 - Instead, its start command was run in production mode with the guide's Docker settings: the
   account was created, the catalog loaded, and the demo gave 8 customers.
 - The image itself is built and run by CI's "docker" job.
+
+---
+
+## After Week 12 - README rewritten, with screenshots (2026-12-04) - branch `readme`
+
+The README now describes the project for academic and industry readers:
+- **Framing:** abstract, problem statement with the evidence on lead-response speed, objectives
+  and contributions;
+- **Design:** the event-flow diagram (Mermaid), the agents and techniques (hybrid retrieval,
+  grounded generation, explainable scoring, exactly-once messaging, team governance);
+- **Evidence:** evaluation results, and security and compliance;
+- **Practical sections:** getting started, deployment, technology stack, development process,
+  limitations, references.
+
+**Screenshots:** the 13 images in `docs/screenshots/` were taken from a fresh test-mode instance
+with simulated data.
+- **Data:** `scripts.simulate demo` plus a few scenarios, three salespeople, assigned leads, two
+  sales, and "before" figures.
+- **Capture:** Playwright at 1440x900, device scale 2; the phone views were taken as an iPhone 14.
+- **Compression:** with pngquant, from 7.2 MB to 1.8 MB.
+
+The figures quoted in the README were checked against the code and the run log:
+- the scoring weights;
+- the credit points;
+- the test counts;
+- the load test;
+- the bundle size: 480 kB, 141 kB gzipped.

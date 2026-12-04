@@ -234,14 +234,35 @@ def test_instagram_media_dm_hands_off(client: TestClient, catalog) -> None:  # n
     assert get_meta_messaging().sent[0]["text"].startswith("Thanks for the voice note!")
 
 
+def _comment_at(text: str, from_id: str, unix_time: int) -> dict:
+    payload = p.instagram_comment(text, from_id=from_id)
+    payload["entry"][0]["time"] = unix_time
+    return payload
+
+
 def test_stop_on_instagram(client: TestClient, catalog) -> None:  # noqa: ANN001
+    """Week 11: times pinned. The test relied on the comment arriving in the same clock second
+    as the STOP; when the second ticked over in between it failed now and then on a busy machine."""
     signed_post(client, IG, p.instagram_message("STOP", igsid="IGDM3"))
     run_once()
     [lead] = _leads()
     assert lead.opted_out
-    signed_post(client, IG, p.instagram_comment("price?", from_id="IGDM3"))
+    stopped = int(lead.opted_out_at.timestamp())
+    # A comment written before the STOP (Meta delivered it late): no reply.
+    signed_post(client, IG, _comment_at("price?", "IGDM3", stopped - 60))
     run_once()
     assert len(get_meta_messaging().sent) == 1  # only the opt-out confirmation
+
+
+def test_a_new_comment_after_stop_is_answered(client: TestClient, catalog) -> None:  # noqa: ANN001
+    """D-030: a customer who writes again after opting out started that conversation themselves."""
+    signed_post(client, IG, p.instagram_message("STOP", igsid="IGDM4"))
+    run_once()
+    [lead] = _leads()
+    signed_post(client, IG, _comment_at("price?", "IGDM4", int(lead.opted_out_at.timestamp()) + 60))
+    run_once()
+    sent = get_meta_messaging().sent
+    assert [m["type"] for m in sent] == ["dm", "private_reply"]
 
 
 # ------------------------------------------- found in the Week 3 sandbox run (regression tests)

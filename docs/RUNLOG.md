@@ -1490,7 +1490,7 @@ server. Decisions D-058 to D-064. Guides: [docs/deployment.md](deployment.md) an
 
 ### Test results (sandbox)
 
-- **Backend:** `pytest` **559 passed** on Python 3.13 and 3.11 (514 from Week 10 + 45 new:
+- **Backend:** `pytest` **560 passed** on Python 3.13 and 3.11 (514 from Week 10 + 46 new:
   test_week11_ops, test_deploy_update). `ruff check` and `ruff format --check` clean (now also
   deploy/). `alembic check` clean, and the 0010 -> 0011 -> 0010 -> 0011 round trip works.
 - **Mutation checks: 20, all caught.**
@@ -1563,7 +1563,11 @@ server. Decisions D-058 to D-064. Guides: [docs/deployment.md](deployment.md) an
     file); now a test loads the example file;
   - the installer stopped early when the domain did not resolve yet;
   - the Trivy action's tags are named `v0.33.1`, not `0.33.1` (now pinned to the commit);
-  - "Sign out everywhere" also matched the phone test's "Sign out" button.
+  - "Sign out everywhere" also matched the phone test's "Sign out" button;
+  - a Week 3 test (`test_stop_on_instagram`) failed about 1 run in 8 on a busy machine. It only
+    passed when the comment arrived in the same clock second as the STOP. The times are now
+    pinned, and a new test checks the other half of D-030: a comment written after the STOP is
+    answered.
 
 ### Run it on Windows (the office PC, as today)
 
@@ -1588,7 +1592,7 @@ cd backend
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt           # adds boto3 (off-site backups)
 python -m alembic upgrade head            # Running upgrade 0010 -> 0011, system_status and revoked_tokens
-python -m pytest                          # 559 passed
+python -m pytest                          # 560 passed
 cd ..\frontend
 npm ci
 npm test                                  # 66 passed

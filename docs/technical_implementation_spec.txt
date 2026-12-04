@@ -1,9 +1,32 @@
 TECHNICAL IMPLEMENTATION SPECIFICATION
 AI-Driven Multi-Agent Lead Generation & Sales Automation System
 ==================================================================
-Revision 12 - 4 December 2026 (Week 10 build - audit log, drills;
-Phase 2 complete)
+Revision 13 - 5 December 2026 (Week 11 build - production: deployment,
+hardening, off-site backups, monitoring, retention)
 (Companion document to: project_proposal_ai_lead_gen_agent.txt)
+
+
+REVISION 13 NOTES (Week 11 build - see docs/DECISIONS.md D-058 to D-064,
+docs/deployment.md and docs/security_review.md)
+----------------------------------------------------------------
+- Section 1: deployment (Caddy HTTPS + compose, install.sh, update.py
+  with rollback); app/ops (SystemHealth, OffsiteTarget, OpsJobs,
+  RetentionPolicy); AES-256-GCM off-site backups (boto3);
+  requirements.lock for the image.
+- Section 3.2: POST /api/auth/logout and /api/auth/logout-everywhere;
+  GET /api/system/status; POST /api/system/retention-preview;
+  GET/PUT /api/settings/retention; /api/health answers 503 when down
+  and adds "worker"; bodies over 5 MB answer 413; notifications kind
+  "system".
+- Section 4.20-4.21 (new): system_status, revoked_tokens (migration
+  0011); tokens carry "jti".
+- Section 2: the worker sends each event's reply at once (not after the
+  batch) and, with WORKER_CONCURRENCY > 1, answers different customers
+  in parallel, each customer's messages in order (D-065).
+- Section 5: Week 11 done.
+- Section 11: security headers, start-up refusal of unsafe settings,
+  server-side sign-out, breached-password check, encrypted off-site
+  backups, retention, monitoring, dependency scanning.
 
 
 REVISION 12 NOTES (Week 10 build - see docs/DECISIONS.md D-054 to D-057)
@@ -271,8 +294,20 @@ Code design (Rev 9):   Layered: app/domain (roles, permissions, Principal,
                        Rev 12: AuditChain (hash-chained audit log);
                        analytics query classes; worker checkpoint
                        before the model call (D-054 - D-056).
+                       Rev 13: app/ops - SystemHealth, OffsiteTarget
+                       (folder / S3 via boto3), OpsJobs, RetentionPolicy;
+                       SecurityMiddleware (D-058 - D-061).
 Hosting (prototype):   One always-on machine running backend + Ollama.
                        Do not use free tiers that sleep when idle.
+Production (Rev 13):   deploy/docker-compose.prod.yml - the app behind
+                       Caddy 2.10 (automatic HTTPS, HTTP/2-3, body limit),
+                       no published app port, rotating logs;
+                       deploy/install.sh (Ubuntu: Docker, firewall,
+                       security updates, secrets); deploy/update.py
+                       (backup, build, swap, health check, rollback of
+                       code and database). The image installs exact
+                       versions from backend/requirements.lock (D-062,
+                       D-064). Guide: docs/deployment.md
 Packaging (Rev 8):     Docker image (multi-stage: dashboard built with
                        Node, runtime python:3.12-slim, non-root user,
                        /data volume, health check); docker compose with
@@ -297,7 +332,8 @@ Logging:               Structured JSON logs with a per-lead trace ID;
   immediately and wakes the background worker.
 - Background worker: asyncio loop inside the FastAPI process; claims due
   events from inbound_events, runs them through the router, retries
-  failures with backoff.
+  failures with backoff. Rev 13: sends each event's reply at once;
+  WORKER_CONCURRENCY customers in parallel, each in order (D-065).
 - Router: deterministic dispatch by event type to the right agent. No LLM.
 - Specialist agents (Capture, Engage, Qualify, Nurture): Python modules in
   the backend for the prototype; clean interfaces (Section 3.3) so they
@@ -419,6 +455,10 @@ Logging:               Structured JSON logs with a per-lead trace ID;
         role_label, permissions, must_change_password, business_name,
         last_login_at (Rev 9). Works with a temporary password; every
         other route answers 403 "password_change_required" until changed.
+  POST /api/auth/logout                  (Rev 13, D-063, any signed-in person)
+      - 204; this token stops working at once (revoked on the server)
+  POST /api/auth/logout-everywhere       (Rev 13)
+      - 204; every token of this person stops working (audited)
   POST /api/auth/password                (Rev 9)
       - {current_password, new_password}: change your own password; other
         devices are signed out, this one gets a new token
@@ -493,7 +533,24 @@ Logging:               Structured JSON logs with a per-lead trace ID;
       - {max_open_leads (default 15), work_from_hour (10),
         work_until_hour (19)}; every change is audited
 
+  GET  /api/system/status?deep=           (Rev 13, D-059, system.view)
+      - {status ok|degraded|down, version, env, started_at, checks: [{key,
+        label, status ok|warn|bad|off, detail}], setup: [{level, key,
+        text}], errors: [{at, where, message, trace_id}]}; deep adds the
+        AI model, timed
+  POST /api/system/retention-preview      (Rev 13, D-061, settings.view)
+      - body = Customer data settings; {customers_to_erase,
+        webhook_events_to_delete} for the next daily run
+  GET/PUT /api/settings/retention          (Rev 13)
+      - {erase_inactive_after_months: null | 3-120, keep_buyers,
+        webhook_events_days 7-3650}
+  Every request (Rev 13, D-058): security headers (CSP, HSTS over HTTPS,
+  nosniff, frame denial ...); bodies over MAX_REQUEST_MB answer 413;
+  /docs, /redoc and /openapi.json off in production.
   GET  /api/health                       (no auth; ?deep=true checks LLM)
+      - Rev 13: 503 when the database is unreachable or the background
+        worker has made no progress for WORKER_STALE_SECONDS; adds
+        "worker" (ok | bad | off)
       - Database status, LLM provider, registered event handlers,
         last_backup (time of the newest backup), meta_feedback (on/off)
         (Rev 8). Used by the Docker health check.
@@ -972,6 +1029,18 @@ BusinessScopedRepository, which applies the filter to every query.
   order; the first entry follows 64 zeros. SQLite triggers refuse any
   DELETE, and any UPDATE of a row whose seq is set.
 
+4.20 system_status (Rev 13, D-058)
+  key (PK), value (JSON), updated_at. One installation's facts: the last
+  off-site backup (ok, name, target, error, last_ok_at), the last uptime
+  ping, the last retention run, when each system alert topic was last
+  sent. Not tied to a business.
+
+4.21 revoked_tokens (Rev 13, D-063)
+  jti (PK), user_id, expires_at (indexed). Tokens signed out before they
+  expired; checked on every request, removed after expires_at. Tokens
+  now carry "jti". notifications.kind adds "system" (lead_id empty, to
+  every active admin).
+
 4.8 note (Rev 11): business_settings keys add "messaging", "templates",
   "rates", "alerts", "assignment" (Week 8); the business name stays on
   the businesses row.
@@ -1103,6 +1172,23 @@ Week 10 - Audit log page and team drills          (done, Rev 12)
   (per-salesperson first-reply time, leads, sales and win rate were
   built in Week 8)
   Phase 2 is complete; see docs/limitations_and_next_phase.md.
+
+PRODUCTION READINESS (Rev 13)
+
+Week 11 - Deploy and harden                        (done, Rev 13)
+  - Server kit: Caddy HTTPS, production compose, install.sh, update.py
+    with automatic rollback; tested end to end in CI (D-062)
+  - Security headers, size limits, start-up checks, server-side
+    sign-out, breached-password check (D-058, D-063); ASVS 5.0 L1
+    review (docs/security_review.md)
+  - Encrypted off-site backups with a restore drill (D-060)
+  - System page, system alerts, uptime heartbeat, rotating logs (D-059)
+  - Customer data retention (D-061); exact dependency versions and
+    vulnerability scanning (D-064)
+  - Load test with a slow model (scripts/loadtest.py, RUNLOG Week 11)
+Week 12 - Go-live readiness
+  - Go-live checker (Meta, server, model), installable phone app with
+    push alerts, before/after comparison with the baseline, guides
 
 
 6. NOTES ON PRODUCTION MIGRATION (kept in sync with proposal Section 6)
@@ -1383,6 +1469,30 @@ Instagram / Facebook
 - Drills (Rev 12, D-057): every API route is called signed-out (401),
   as a salesperson (403 unless on an explicit list) and as an admin;
   a second business sees 404 for everything of the first.
+- HTTP hardening (Rev 13, D-058): strict Content-Security-Policy (no
+  inline script or style), HSTS, nosniff, frame denial, no-store on the
+  API; bodies over 5 MB refused; API docs off in production.
+- Start-up (Rev 13): production refuses to start with a weak JWT secret,
+  unsigned webhooks, a weak verify token in live mode, or an off-site
+  backup without its key.
+- Sessions (Rev 13, D-063): sign-out revokes the token on the server;
+  "sign out everywhere"; new passwords may not be among ~47,000 common
+  or breached ones, nor the person's email.
+- Off-site backups (Rev 13, D-060): AES-256-GCM (chunked, truncation-
+  proof) before leaving the machine; restore drill command.
+- Retention (Rev 13, D-061): optional erasure of customers inactive for
+  3-120 months (buyers kept by default); raw webhook copies deleted
+  after 90 days. The retention period is the business's choice.
+- Monitoring (Rev 13, D-059): admins alerted about failed off-site
+  copies, repeated errors and audit-log changes; heartbeat to an uptime
+  service; /api/health 503 when down.
+- Dependencies (Rev 13, D-064): exact versions in the image; pip-audit,
+  npm audit and Trivy in CI.
+- Throughput (Rev 13, D-065): replies are sent as soon as each event is
+  handled; WORKER_CONCURRENCY customers are answered in parallel (one
+  customer's events stay in order, keyed by their number or ID). Load
+  test with a 20 s model: 10 simultaneous customers answered within 3
+  minutes at 1, within 1 minute at 4.
 - Sign-in lockout (Rev 11, D-052): 5 wrong passwords in a row lock an
   email for 15 minutes (1 hour from 10, a day from 15), unknown emails
   alike; 30 failures from one address in 15 minutes refuse it. While
@@ -1408,4 +1518,5 @@ Instagram / Facebook
   salesperson accounts.
 - Data erasure endpoint (Section 3.2) and retention period agreed with the
   stakeholder. Erasure implemented in Week 5 (D-032); the retention
-  period is still to be agreed.
+  period is set in Settings -> Customer data (Rev 13, D-061), off until
+  the business decides.

@@ -25,8 +25,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 RUN python3 -m venv /opt/venv
 WORKDIR /app/backend
-COPY backend/requirements.txt ./
-RUN pip install -r requirements.txt
+# Exact, audited versions (Week 11): the image never picks up an untested release.
+COPY backend/requirements.txt backend/requirements.lock ./
+RUN pip install --require-virtualenv -r requirements.lock
 
 COPY backend/ ./
 COPY --from=dashboard /build/frontend/dist /app/frontend/dist

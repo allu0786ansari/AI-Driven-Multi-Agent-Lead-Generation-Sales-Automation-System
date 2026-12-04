@@ -12,6 +12,7 @@ Every call is recorded in `calls`, so tests can assert what the agent asked.
 from __future__ import annotations
 
 import json
+import time
 from collections import deque
 from collections.abc import Callable
 from typing import Any
@@ -24,8 +25,9 @@ Responder = Callable[[list[ChatMessage], dict[str, Any] | None], str]
 class FakeLLMClient:
     name = "fake"
 
-    def __init__(self, responder: Responder | None = None) -> None:
+    def __init__(self, responder: Responder | None = None, delay_seconds: float = 0.0) -> None:
         self.responder = responder
+        self.delay_seconds = delay_seconds
         self._queue: deque[str] = deque()
         self.calls: list[dict[str, Any]] = []
 
@@ -43,6 +45,8 @@ class FakeLLMClient:
         self.calls.append(
             {"messages": list(messages), "json_schema": json_schema, "temperature": temperature}
         )
+        if self.delay_seconds:  # load tests: behave like a slow local model (Week 11)
+            time.sleep(self.delay_seconds)
         if self._queue:
             text = self._queue.popleft()
         elif self.responder is not None:
@@ -52,7 +56,7 @@ class FakeLLMClient:
         else:
             last_user = next((m.content for m in reversed(messages) if m.role == "user"), "")
             text = f"[fake reply] {last_user}"
-        return LLMResponse(text=text, model="fake", latency_ms=0)
+        return LLMResponse(text=text, model="fake", latency_ms=int(self.delay_seconds * 1000))
 
     def health(self) -> bool:
         return True

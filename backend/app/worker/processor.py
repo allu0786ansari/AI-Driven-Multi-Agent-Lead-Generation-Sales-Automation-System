@@ -10,8 +10,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from typing import Any
 
 from sqlalchemy import or_, select, update
 
@@ -29,8 +33,10 @@ from app.meta_feedback import deliver_meta_events
 from app.nurture.agent import run_nurture
 from app.router.dispatcher import dispatch
 from app.services.audit_chain import seal_all
+from app.services.auth import AuthService
 from app.services.sign_in_guard import SignInGuard
 from app.sheets.mirror import get_writer, sync_all
+from app.worker import heartbeat
 
 log = logging.getLogger(__name__)
 
@@ -109,20 +115,98 @@ def _process_one(event_id: str) -> str:
         return event.status
 
 
-def process_pending(limit: int = 50) -> dict[str, int]:
-    """Process all currently due events once. Returns a count per resulting status."""
+def ordering_key(event_type: str, payload: dict[str, Any]) -> str:
+    """Events with the same key are handled one after another, in order (Week 11, D-065).
+
+    The key is the customer: their WhatsApp number, or their Instagram / Messenger ID
+    (for our own echoed messages, the recipient). Events of different customers may be
+    handled at the same time. Anything unrecognised gets a key of its own.
+    """
+    p = payload or {}
+    if "message" in p and isinstance(p["message"], dict):  # whatsapp.message
+        return f"wa:{p['message'].get('from')}"
+    if "status" in p and isinstance(p["status"], dict):  # whatsapp.status
+        return f"wa:{p['status'].get('recipient_id')}"
+    if "messaging" in p and isinstance(p["messaging"], dict):  # Instagram / Messenger DM
+        m = p["messaging"]
+        side = m.get("recipient") if event_type.endswith("_echo") else m.get("sender")
+        return f"dm:{(side or {}).get('id')}"
+    if "comment" in p and isinstance(p["comment"], dict):  # Facebook / Instagram comment
+        who = p["comment"].get("from") or {}
+        return f"comment:{who.get('id')}"
+    return f"event:{id(p)}"
+
+
+def _keys(event_ids: list[str]) -> dict[str, list[str]]:
+    """Claimed events grouped by customer, each group in arrival order."""
+    with session_scope() as s:
+        rows = s.execute(
+            select(InboundEvent.id, InboundEvent.event_type, InboundEvent.payload)
+            .where(InboundEvent.id.in_(event_ids))
+            .order_by(InboundEvent.received_at)
+        ).all()
+    groups: dict[str, list[str]] = {}
+    for event_id, event_type, payload in rows:
+        groups.setdefault(ordering_key(event_type, payload), []).append(event_id)
+    return groups
+
+
+def process_pending(
+    limit: int = 50, after_each: Callable[[], None] | None = None, concurrency: int | None = None
+) -> dict[str, int]:
+    """Process all currently due events once. Returns a count per resulting status.
+
+    `after_each` runs after every event (the worker sends that event's reply at once).
+    With WORKER_CONCURRENCY above 1, different customers are handled at the same time;
+    one customer's events always one after another (Week 11, D-065).
+    """
+    concurrency = concurrency or get_settings().worker_concurrency
     counts: dict[str, int] = {}
-    for event_id in _claim_batch(limit):
-        status = _process_one(event_id)
-        counts[status] = counts.get(status, 0) + 1
+    lock = threading.Lock()
+
+    def handle(ids: list[str]) -> None:
+        for event_id in ids:
+            status = _process_one(event_id)
+            with lock:
+                counts[status] = counts.get(status, 0) + 1
+            heartbeat.beat()  # progress, even in a long batch of slow model calls
+            if after_each is not None:
+                after_each()
+
+    claimed = _claim_batch(limit)
+    if not claimed:
+        return counts
+    if concurrency <= 1 or len(claimed) == 1:
+        handle(claimed)
+        return counts
+    groups = list(_keys(claimed).values())
+    with ThreadPoolExecutor(max_workers=min(concurrency, len(groups)), thread_name_prefix="event") as pool:
+        for future in [pool.submit(handle, ids) for ids in groups]:
+            future.result()
     return counts
 
 
 def run_once() -> dict[str, int]:
-    """One worker cycle: handle due events, send the messages they queued, then the alerts."""
-    counts = process_pending()
-    sent = deliver_pending()
-    alerts = deliver_notifications()
+    """One worker cycle: handle due events, send the messages they queued, then the alerts.
+
+    Week 11: each event's reply and alerts are sent as soon as that event is handled, not
+    after the whole batch - with a slow model, a batch can take minutes.
+    """
+    sent: dict[str, int] = {}
+    alerts: dict[str, int] = {}
+    lock = threading.Lock()
+
+    def merge(into: dict[str, int], more: dict[str, int]) -> None:
+        with lock:
+            for k, v in more.items():
+                into[k] = into.get(k, 0) + v
+
+    def send_now() -> None:
+        merge(sent, deliver_pending())
+        merge(alerts, deliver_notifications())
+
+    counts = process_pending(after_each=send_now)
+    send_now()
     feedback = deliver_meta_events()
     return {
         **{f"meta_{k}": v for k, v in feedback.items() if k != "skipped"},
@@ -140,7 +224,10 @@ class Worker:
     """
 
     def __init__(self, poll_seconds: float) -> None:
+        from app.ops.jobs import OpsJobs
+
         self.poll_seconds = poll_seconds
+        self._ops = OpsJobs(self)
         self._wake = asyncio.Event()
         self._stop = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
@@ -182,8 +269,15 @@ class Worker:
         backup_if_due()
         with session_scope() as s:  # sign-in attempts are kept 30 days (Week 9, D-052)
             SignInGuard(s).prune()
+            AuthService(s).prune_revoked()  # signed-out tokens past their expiry (Week 11)
+
+    @property
+    def seconds_since_loop(self) -> float | None:
+        """Seconds since the worker last made progress (Week 11: System page, /api/health)."""
+        return heartbeat.seconds_since()
 
     def start(self) -> None:
+        heartbeat.reset()
         self._task = asyncio.create_task(self._run(), name="event-worker")
 
     async def stop(self) -> None:
@@ -210,8 +304,10 @@ class Worker:
                 await asyncio.to_thread(self._sync_sheets_if_due)
                 await asyncio.to_thread(seal_all)  # number and hash new audit entries (D-054)
                 await asyncio.to_thread(self._backup_if_due)
+                await asyncio.to_thread(self._ops.run_due)  # off-site copy, alerts, retention (Week 11)
             except Exception:  # noqa: BLE001 - keep the worker alive
                 log.exception("worker loop error")
+            heartbeat.beat()
             try:
                 await asyncio.wait_for(self._wake.wait(), timeout=self.poll_seconds)
             except TimeoutError:

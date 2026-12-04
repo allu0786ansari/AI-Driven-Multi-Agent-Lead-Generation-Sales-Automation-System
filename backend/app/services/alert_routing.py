@@ -6,6 +6,8 @@ module decides who ALSO gets them by email or Telegram:
   1. A lead someone owns -> its owner, plus the admins for the kinds listed in
      Settings -> Who gets alerts ("copy admins on ...").
   2. A lead nobody owns -> every active admin.
+  2a. A system alert (Week 11: backups, repeated errors ...) -> every active admin,
+      whatever kinds they chose: it is about the installation, not a lead.
   3. The shop's own address from .env (ALERT_EMAIL_TO / TELEGRAM_CHAT_ID) -> all
      alerts, only those about unowned leads, or none (Settings). It never gets
      "new lead for you", which is about one person.
@@ -38,7 +40,7 @@ from app.services.audit import AuditService
 from app.services.business_settings import ALERTS
 
 TELEGRAM_CHAT = r"^(-?\d{1,20}|@[A-Za-z0-9_]{5,32})$"
-SHOP_KINDS = frozenset(ALERT_KINDS) - {NotificationKind.LEAD_ASSIGNED}
+SHOP_KINDS = (frozenset(ALERT_KINDS) - {NotificationKind.LEAD_ASSIGNED}) | {NotificationKind.SYSTEM}
 TEST_INTERVAL_SECONDS = 30
 
 
@@ -121,7 +123,7 @@ class AlertRouter:
 
         for person in self.people(kind, lead):
             prefs = preferences_of(self._session, person.user_id)
-            if kind not in prefs.kinds:
+            if kind not in prefs.kinds and kind != NotificationKind.SYSTEM:  # system alerts can't be muted
                 continue
             name = person.name or person.email
             if prefs.email_on:

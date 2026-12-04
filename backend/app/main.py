@@ -32,6 +32,8 @@ from app.auth.routes import router as auth_router
 from app.config import get_settings
 from app.db.session import get_engine
 from app.logging_config import configure_logging, new_trace_id, trace_id_var
+from app.ops import config_check
+from app.security import SecurityMiddleware
 from app.web import mount_dashboard
 from app.webhooks.routes import router as webhooks_router
 from app.worker.processor import Worker
@@ -42,14 +44,12 @@ log = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
-    configure_logging(settings.log_level, settings.log_json)
+    configure_logging(settings.log_level, settings.log_json, settings.log_file)
     get_engine()
-    if settings.app_env != "test" and settings.jwt_secret == "change-me-in-env":
-        log.warning("JWT_SECRET is the default value - set it in backend/.env")
-    if settings.meta_app_secret == "change-me-in-env":
-        log.warning("META_APP_SECRET is the default value - webhooks from Meta will be rejected")
-    if settings.meta_api_mode == "fake":
-        log.warning("META_API_MODE=fake - messages are recorded locally, nothing is sent to WhatsApp")
+    if settings.app_env != "test":
+        # Production refuses to start on errors (scripts/bootstrap.py); here they are reported.
+        for finding in config_check.findings(settings):
+            log.warning("setup: %s", finding.text, extra={"setting": finding.key, "level": finding.level})
 
     worker: Worker | None = None
     if settings.worker_enabled:
@@ -66,18 +66,28 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    docs = settings.docs_enabled  # off in production unless API_DOCS=true (Week 11)
     app = FastAPI(
         title="Lead Generation Agent",
         version=__version__,
         lifespan=lifespan,
+        docs_url="/docs" if docs else None,
+        redoc_url="/redoc" if docs else None,
+        openapi_url="/openapi.json" if docs else None,
     )
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", *settings.extra_cors_origins],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+    # The Vite dev server (npm run dev) runs on another port; production serves the dashboard itself.
+    dev_origins = (
+        ["http://localhost:5173", "http://127.0.0.1:5173"] if settings.app_env != "production" else []
     )
+    origins = [*dev_origins, *settings.extra_cors_origins]
+    if origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
 
     @app.middleware("http")
     async def trace_id_middleware(request: Request, call_next):  # noqa: ANN001, ANN202
@@ -89,6 +99,9 @@ def create_app() -> FastAPI:
             trace_id_var.reset(token)
         response.headers["X-Request-ID"] = trace_id[:32]
         return response
+
+    # Outermost: security headers on every answer, and the request size limit (D-058).
+    app.add_middleware(SecurityMiddleware, max_body_bytes=int(settings.max_request_mb * 1024 * 1024))
 
     register_error_handlers(app)
     app.include_router(system_router)

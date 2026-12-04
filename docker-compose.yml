@@ -35,6 +35,11 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
+    logging:  # Week 11: logs rotate (10 MB x 5) instead of filling the disk
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
 
 volumes:
   leadgen-data:

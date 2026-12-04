@@ -3,6 +3,9 @@
 #   dashboard - typecheck, unit tests, production build
 #   docker    - builds the real image (official python/node bases), starts it like a user would,
 #               loads the demo conversations and runs the browser tests against the container
+#   security  - known vulnerabilities in the Python and dashboard dependencies, and in the image
+#   deploy    - the production stack (deploy/docker-compose.prod.yml: Caddy + HTTPS), a real
+#               update with deploy/update.py, and a broken update that must roll back (Week 11)
 name: CI
 
 on:
@@ -35,9 +38,22 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements*.txt
       - run: pip install -r requirements-dev.txt
-      - run: ruff check .
-      - run: ruff format --check .
+      - run: ruff check . ../deploy
+      - run: ruff format --check . ../deploy
       - run: python -m pytest
+      - name: Deploy scripts
+        run: shellcheck ../deploy/install.sh
+      - name: The lock file matches requirements.txt
+        if: matrix.python == '3.13'
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          lock = {re.split("==", l)[0].lower().replace("_", "-") for l in Path("requirements.lock").read_text().splitlines() if "==" in l}
+          wanted = {re.split(r"[<>=\[ ]", l)[0].lower() for l in Path("requirements.txt").read_text().splitlines() if l and not l.startswith("#")}
+          missing = wanted - lock
+          assert not missing, f"in requirements.txt but not in requirements.lock: {missing} - regenerate the lock"
+          PY
 
   dashboard:
     runs-on: ubuntu-latest
@@ -56,6 +72,25 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Python dependencies (PyPI advisory database)
+        run: |
+          pip install pip-audit
+          pip-audit -r backend/requirements.lock --progress-spinner off   # what the image installs
+          pip-audit -r backend/requirements.txt --progress-spinner off    # what a fresh install gets
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Dashboard dependencies (npm advisories; shipped code only)
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
+
   docker:
     needs: [backend, dashboard]
     runs-on: ubuntu-latest
@@ -66,6 +101,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build the image
         run: docker build -t leadgen-agent:ci .
+      - name: Scan the image (critical, fixable vulnerabilities fail the build)
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8  # v0.36.0
+        with:
+          version: v0.76.2  # older Trivy releases' downloads were withdrawn
+          image-ref: leadgen-agent:ci
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
       - name: Refuses to start with the default secret
         run: |
           set +e
@@ -123,3 +166,115 @@ jobs:
           name: screenshots
           path: frontend/e2e/screenshots
           if-no-files-found: ignore
+
+  deploy:
+    needs: [backend, dashboard]
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE: docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Settings as deploy/install.sh writes them (DOMAIN=localhost - Caddy's own certificate)
+        run: |
+          printf 'DOMAIN=localhost\nACME_EMAIL=ci@example.com\n' > deploy/.env
+          cp backend/.env.example backend/.env
+          {
+            echo "APP_ENV=production"
+            echo "JWT_SECRET=$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+            echo "META_APP_SECRET=ci-meta-secret"
+            echo "META_VERIFY_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+            echo "BACKUP_ENCRYPTION_KEY=$(python3 -c 'import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())')"
+            echo "OFFSITE_BACKUP=folder"
+            echo "DASHBOARD_URL=https://localhost"
+            echo "INITIAL_USER_EMAIL=owner@store.test"
+            echo "INITIAL_USER_PASSWORD=sandbox-pass-123"
+          } >> backend/.env
+          mkdir -p backend/secrets deploy/offsite && sudo chown 10001:10001 deploy/offsite
+      - name: Start the production stack
+        run: |
+          $COMPOSE up -d --build
+          for i in $(seq 1 40); do
+            curl -fsk https://localhost/api/health && break
+            sleep 3
+          done
+          echo
+          curl -fsk https://localhost/api/health | grep -q '"status":"ok"'
+      - name: HTTPS, redirect and security headers through Caddy
+        run: |
+          headers=$(curl -sk -D - -o /dev/null https://localhost/)
+          echo "$headers"
+          echo "$headers" | grep -qi '^strict-transport-security: max-age=31536000'
+          echo "$headers" | grep -qi "^content-security-policy: default-src 'self'"
+          echo "$headers" | grep -qi '^x-frame-options: DENY'
+          curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' http://localhost/leads | grep -q '^308 https://localhost/leads'
+          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/docs)" = 404
+          if curl -s --max-time 3 http://127.0.0.1:8000/api/health; then echo 'the app port is open'; exit 1; fi
+      - name: Real client address despite a forged X-Forwarded-For
+        run: |
+          curl -sk -o /dev/null -X POST https://localhost/api/auth/login -H 'X-Forwarded-For: 203.0.113.99' \
+            -d 'username=owner@store.test&password=wrong'
+          ip=$($COMPOSE exec -T app python -c "import sqlite3; print(sqlite3.connect('/data/app.db').execute('select ip from sign_in_attempts order by created_at desc limit 1').fetchone()[0])")
+          echo "recorded: $ip"
+          test "$ip" != 203.0.113.99
+      - name: Off-site copy (encrypted) and the restore drill
+        run: |
+          $COMPOSE exec -T app python -m scripts.backup offsite
+          ls -la deploy/offsite/backups
+          if grep -q "SQLite format" deploy/offsite/backups/*.enc; then echo "not encrypted"; exit 1; fi
+          name=$(ls deploy/offsite/backups | tail -1)
+          $COMPOSE exec -T app python -m scripts.backup offsite-fetch "$name"
+      - name: A marker to check the database survives updates
+        run: |
+          token=$(curl -sk -X POST https://localhost/api/auth/login -d 'username=owner@store.test&password=sandbox-pass-123' | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+          curl -fsk -X POST https://localhost/api/products -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+            -d '{"sku":"CI-MARKER","name":"CI marker kettle","category":"Kettles","price":"999","currency":"INR","stock_status":"in_stock","description":"marker"}'
+      - name: A good update (deploy/update.py)
+        run: |
+          git config user.email ci@example.com && git config user.name CI
+          git checkout -q -b ci-deploy
+          git commit -q --allow-empty -m "ci: a harmless new version"
+          git checkout -q HEAD~1
+          python3 deploy/update.py --ref ci-deploy --no-fetch --timeout 240
+          test "$(git rev-parse HEAD)" = "$(git rev-parse ci-deploy)"
+          token=$(curl -sk -X POST https://localhost/api/auth/login -d 'username=owner@store.test&password=sandbox-pass-123' | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+          curl -fsk "https://localhost/api/products?q=marker" -H "Authorization: Bearer $token" | grep -q CI-MARKER
+      - name: A broken update rolls back code and database
+        run: |
+          good=$(git rev-parse HEAD)
+          git checkout -q -b ci-broken
+          # A version whose migration runs, and which then cannot start.
+          cat > backend/alembic/versions/9999_ci_broken.py <<'PY'
+          """ci: a migration that runs, in a version that never becomes healthy"""
+          import sqlalchemy as sa
+          from alembic import op
+          import glob, os
+          revision = "9999"
+          down_revision = sorted(os.path.basename(p)[:4] for p in glob.glob(os.path.join(os.path.dirname(__file__), "0*.py")))[-1]
+          branch_labels = None
+          depends_on = None
+          def upgrade():
+              op.create_table("ci_broken", sa.Column("id", sa.Integer, primary_key=True))
+          def downgrade():
+              op.drop_table("ci_broken")
+          PY
+          sed -i 's/^    if argv\[:1\] == \["serve"\]:/    if argv[:1] == ["serve"]:\n        raise SystemExit(3)  # ci: broken on purpose/' backend/scripts/bootstrap.py
+          git add -A backend && git commit -q -m "ci: a broken version"
+          git checkout -q "$good"
+          set +e
+          python3 deploy/update.py --ref ci-broken --no-fetch --timeout 240
+          code=$?
+          set -e
+          echo "update.py exit code: $code"
+          test $code -eq 2
+          test "$(git rev-parse HEAD)" = "$good"
+          curl -fsk https://localhost/api/health | grep -q '"status":"ok"'
+          tables=$($COMPOSE exec -T app python -c "import sqlite3; print([r[0] for r in sqlite3.connect('/data/app.db').execute(\"select name from sqlite_master where name='ci_broken'\")])")
+          echo "ci_broken table after rollback: $tables"
+          test "$tables" = "[]"
+          token=$(curl -sk -X POST https://localhost/api/auth/login -d 'username=owner@store.test&password=sandbox-pass-123' | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+          curl -fsk "https://localhost/api/products?q=marker" -H "Authorization: Bearer $token" | grep -q CI-MARKER
+      - name: Logs
+        if: always()
+        run: $COMPOSE logs --tail 150

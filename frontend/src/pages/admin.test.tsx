@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Notification } from "../lib/types";
 import { Account } from "./Account";
 import { Audit, type AuditEntry } from "./Audit";
-import { deliveryText } from "./Alerts";
+import { Alerts, deliveryText } from "./Alerts";
 import { Products } from "./Products";
 import { Settings } from "./Settings";
 import { Team } from "./Team";
@@ -241,5 +241,86 @@ describe("Audit log (Week 10)", () => {
     await user.click(await screen.findByRole("button", { name: "Show older" }));
     expect(await screen.findByText("the oldest one")).toBeInTheDocument();
     expect(calls.some((c) => c.url.includes(`before=${encodeURIComponent(page1[49].created_at)}`))).toBe(true);
+  });
+});
+
+describe("Running it (Week 11)", () => {
+  const status = {
+    status: "degraded",
+    version: "0.11.0",
+    env: "production",
+    started_at: "2026-12-05T08:00:00+05:30",
+    checks: [
+      { key: "database", label: "Database", status: "ok", detail: "Working" },
+      { key: "offsite", label: "Off-site copy", status: "bad", detail: "Failing: the off-site folder does not exist" },
+    ],
+    setup: [{ level: "warning", key: "HEALTHCHECK_PING_URL", text: "No uptime monitor (HEALTHCHECK_PING_URL)" }],
+    errors: [{ at: "2026-12-05T03:00:00Z", where: "app.outbox", message: "send failed for +91***10", trace_id: "abc123" }],
+  };
+
+  it("shows each check, what to set up and the newest errors", async () => {
+    const user = userEvent.setup();
+    const calls = serve({
+      "GET /api/auth/me": person("admin"),
+      "GET /api/system/status?deep=true": {
+        ...status,
+        checks: [...status.checks, { key: "model", label: "AI model", status: "ok", detail: "llama3.1:8b answered in 2.1 s" }],
+      },
+      "GET /api/system/status": status,
+      "GET /api/meta-events": { enabled: false, counts_by_status: {} },
+    });
+    wrapAt("/settings/system", "/settings/:section?", <Settings />);
+    const checks = await screen.findByRole("list", { name: "Checks" });
+    const offsite = checks.querySelector('[data-check="offsite"]');
+    expect(offsite).toHaveTextContent("Off-site copy - Problem");
+    expect(offsite).toHaveTextContent("the off-site folder does not exist");
+    expect(screen.getByText("Needs attention")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Setup" })).getByText(/No uptime monitor/)).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Errors" })).getByText("send failed for +91***10")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Check the AI model" }));
+    expect(await screen.findByText("llama3.1:8b answered in 2.1 s")).toBeInTheDocument();
+    expect(calls.some((c) => c.url === "/api/system/status?deep=true")).toBe(true);
+  });
+
+  it("previews and saves how long customer data is kept", async () => {
+    const user = userEvent.setup();
+    const calls = serve({
+      "GET /api/auth/me": person("admin"),
+      "GET /api/settings/retention": { erase_inactive_after_months: null, keep_buyers: true, webhook_events_days: 90 },
+      "POST /api/system/retention-preview": (_u: string, init?: RequestInit) =>
+        JSON.parse(String(init?.body)).erase_inactive_after_months ? { customers_to_erase: 7, webhook_events_to_delete: 40 } : { customers_to_erase: 0, webhook_events_to_delete: 40 },
+      "PUT /api/settings/retention": (_u: string, init?: RequestInit) => JSON.parse(String(init?.body)),
+    });
+    wrapAt("/settings/customer-data", "/settings/:section?", <Settings />);
+    expect(await screen.findByTestId("retention-preview")).toHaveTextContent("erases 0 customers and deletes 40 raw messages");
+    await user.selectOptions(screen.getByLabelText("Erase customers with no activity"), "on");
+    expect(await screen.findByTestId("retention-preview")).toHaveTextContent("erases 7 customers");
+    const months = screen.getByLabelText("Months");
+    await user.clear(months);
+    await user.type(months, "18");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ erase_inactive_after_months: 18, keep_buyers: true, webhook_events_days: 90 });
+  });
+
+  it("signs out on every device from the account page", async () => {
+    const user = userEvent.setup();
+    const calls = serve({
+      "GET /api/auth/me": person("salesperson"),
+      "GET /api/me/alerts": { email_on: true, telegram_chat_id: "", kinds: [], email: "ravi@shop.in", mode: "log", channels: [] },
+      "POST /api/auth/logout-everywhere": {},
+    });
+    wrap(<Account />);
+    await user.click(await screen.findByRole("button", { name: "Sign out everywhere" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/auth/logout-everywhere")).toBe(true));
+  });
+
+  it("labels system alerts and links them to the System page", async () => {
+    const n = { notification_id: "n1", lead_id: null, kind: "system", title: "⚙️ Off-site backup failed", body: "The copy failed", status: "sent", channels_sent: ["email"], error: null, read_at: null, created_at: "2026-12-05T03:00:00Z", sent_to: [] };
+    serve({ "GET /api/auth/me": person("admin"), "GET /api/notifications": [n] });
+    wrap(<Alerts />);
+    const title = await screen.findByText("Off-site backup failed");
+    expect(title.closest("a")).toHaveAttribute("href", "/settings/system");
+    expect(screen.getByText("System")).toBeInTheDocument();
   });
 });

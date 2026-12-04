@@ -1,0 +1,39 @@
+# HTTPS in front of the lead desk (Week 11, docs/deployment.md).
+#
+# Caddy gets and renews a free certificate from Let's Encrypt for {$DOMAIN}
+# (the domain's DNS must point at this server, and ports 80 and 443 must be open).
+# With DOMAIN=localhost it uses its own local certificate instead (for testing).
+#
+# Meta's webhooks, the dashboard and the live updates (WebSocket) all go through
+# here. Caddy replaces any X-Forwarded-For a visitor sends with their real address,
+# so the sign-in lockout and the audit log see who really connected.
+{
+	email {$ACME_EMAIL}
+	admin off
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# The app refuses bodies over 5 MB as well; this stops them before they reach it.
+	request_body {
+		max_size 6MB
+	}
+
+	reverse_proxy {$UPSTREAM:app:8000} {
+		# Fail fast when the app is restarting instead of hanging the request.
+		lb_try_duration 10s
+	}
+
+	header {
+		-Server
+		-Via
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}
+
+# Plain http:// is redirected to https:// by Caddy automatically.

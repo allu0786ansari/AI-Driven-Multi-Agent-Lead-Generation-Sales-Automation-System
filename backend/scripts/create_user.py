@@ -17,7 +17,7 @@ import argparse
 import getpass
 import sys
 
-from sqlalchemy import inspect
+from sqlalchemy import func, inspect, select
 
 from app.auth.security import PasswordPolicyError, hash_password, validate_password
 from app.db.enums import Role
@@ -36,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--email", required=True)
+    parser.add_argument("--email", required=False, help="required unless --count")
     parser.add_argument("--name", default="")
     parser.add_argument(
         "--role",
@@ -47,11 +47,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--business-name", default="", help="Only used when creating the business")
     parser.add_argument("--product-category", default="", help="Only used when creating the business")
     parser.add_argument("--password", help="If omitted, you will be prompted (recommended)")
+    parser.add_argument("--count", action="store_true", help="only print how many accounts exist (Week 11)")
     args = parser.parse_args(argv)
 
     if not inspect(get_engine()).has_table("businesses"):
         print("Database tables not found or out of date. Run:  alembic upgrade head", file=sys.stderr)
         return 1
+    if args.count:
+        with session_scope() as s:
+            print(s.scalar(select(func.count()).select_from(User)))
+        return 0
+    if not args.email:
+        parser.error("--email is required")
 
     password = args.password
     if password is None:

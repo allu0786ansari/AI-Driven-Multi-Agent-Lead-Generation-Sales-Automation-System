@@ -37,3 +37,8 @@ Thumbs.db
 # Build outputs
 dist/
 *.zip
+
+# Week 11: deployment settings and the default off-site folder
+deploy/.env
+deploy/offsite/*
+!deploy/offsite/.gitkeep

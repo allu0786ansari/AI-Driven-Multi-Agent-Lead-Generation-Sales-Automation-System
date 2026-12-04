@@ -131,6 +131,24 @@ people and the worker act at once (D-055):
   again inside the transaction that gives them the lead.
 - **Busy is not an error.** "database is locked" after the 5 s wait becomes 503 with `Retry-After`.
 
+## Running in production (Week 11)
+
+`app/ops/` holds what keeps the installation healthy; the worker drives it.
+
+| Piece | What it does |
+|---|---|
+| `SecurityMiddleware` (`app/security.py`) | Security headers and caching on every answer; refuses bodies over `MAX_REQUEST_MB` as they stream in (D-058). |
+| `config_check.findings()` | Unsafe settings (refuse to start in production) and not-yet-ready ones (System page) (D-058). |
+| `SystemHealth` (`ops/health.py`) | One `Check` per part (database, worker, waiting work, failures, backups, disk, errors, uptime); `/api/health` and Settings -> System (D-059). |
+| `RecentErrors` (`ops/errors.py`) | A logging handler keeping the newest errors in memory, masked. |
+| `system_alert()` (`ops/alerts.py`) | Alerts to every admin about the installation, throttled per topic. |
+| `OffsiteTarget` -> `FolderTarget`, `S3Target` (`ops/offsite.py`) | Where encrypted copies go; `run()` copies the newest backup and its audit fingerprint (D-060). |
+| `ops/crypto.py` | AES-256-GCM in chunks (STREAM) for off-site copies. |
+| `RetentionPolicy` + `retention.run()` | The Customer data settings section and the daily erasure pass (D-061). |
+| `OpsJobs` (`ops/jobs.py`) | The periodic jobs (off-site, error alerts, uptime ping, retention, audit check, weekly fingerprint), each with its interval; called by the worker after every round. |
+| `worker/heartbeat.py` | When the worker last made progress (each event, each round). |
+| `deploy/` | Caddy + compose for a server, `install.sh`, `update.py` with rollback (D-062). |
+
 ## Still function-style, on purpose (review, Week 10)
 
 | Module | Why it stays as functions |
@@ -155,5 +173,6 @@ interchangeable versions of one of them (for example a second nurture strategy).
 | 8 (done) | Lead access through `LeadRepository`; ownership (`AssignmentService`), credits (`CreditRule` classes, `CreditService`), performance and alerts as services; lead activity takes the `Principal`. `app/leads/service.py` keeps the lead's own actions (status, notes, replies) and calls these services |
 | 9 (done) | Messaging channels behind `MessagingChannel`; business settings as typed `SettingsSection`s with one API; alert routing and sign-in lockout as services |
 | 10 (done) | Analytics as query classes; audit chain as `AuditChain`; concurrency rules; review of what is still function-style (above) |
+| 11 (done) | Operations as classes: `SystemHealth`, `OffsiteTarget`, `OpsJobs`, `RetentionPolicy` (above) |
 
 Older modules keep working while this happens; they move when a week's feature touches them.

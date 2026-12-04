@@ -26,6 +26,7 @@ Phase 2 made the prototype a tool for one business with a sales team. All of it 
 | Rules broken on purpose to check the tests (Weeks 8-10) | every one caught (20 in Week 9, 17 in Week 10) |
 | Database upgrades | each week's real database upgraded to the next week's code, integrity checks clean (Weeks 7-10, migrations 0007 to 0010) |
 | Dashboard JavaScript | 462 kB (138 kB gzipped) |
+| Load test, Week 11 (model taking 20 s per reply) | 10 salespeople: dashboard p95 at most 38 ms, 0 errors. 10 customers at once: slowest reply 3 min at `WORKER_CONCURRENCY=1`, 1 min at 4 |
 
 **Phase 2 limits, in addition to those below:**
 
@@ -36,6 +37,9 @@ Phase 2 made the prototype a tool for one business with a sales team. All of it 
   rewriting the chain from some point on, is caught only by comparing the fingerprint with one kept
   elsewhere (RUNLOG Week 10, Try it). Sending the fingerprint off the machine automatically (by email
   each week, say) is a small next step.
+- **The model's speed sets how fast customers are answered.** A burst of customers waits for the
+  model: with a 20-second CPU model, 10 at once wait up to 3 minutes one at a time, about 1 minute
+  with `WORKER_CONCURRENCY=4` (if the model server can run 4 at once). A GPU model avoids this.
 - **SQLite keeps one writer at a time.** With the Week 10 fixes, the model no longer blocks the
   dashboard, and a busy moment answers "try again" rather than an error. A team of about 10 people
   on one shop is comfortable; beyond that, or with several shops, move to Postgres (below).
@@ -92,10 +96,10 @@ installation. A second shop means a second installation (its own `.env`, databas
 settings). Phase 2 put a business on every row and tested that two businesses can't see each
 other's data (D-057), so this is now a hosting and Meta-connection question, not a rewrite.
 
-**Backups are on the same machine.**
-The daily backups (14 kept) sit next to the database, so a dead disk takes both. Copy
-`data\backups` (or the Docker volume, docs/docker.md) somewhere else every week, for example to a
-USB drive or cloud storage.
+**Backups are on the same machine** unless off-site copies are switched on.
+The daily backups (14 kept) sit next to the database, so a dead disk takes both. Week 11 adds
+encrypted off-site copies to S3-compatible storage or a synced folder (`OFFSITE_BACKUP`,
+docs/deployment.md); until they are set up, Settings -> System says so.
 
 **Erased customers remain in older backups for up to 14 days.**
 "Erase personal data" cleans the live database at once. Backups made before the erasure still
@@ -180,6 +184,9 @@ fingerprint off the machine every week, and keep a copy of the backups off it to
    up in Events Manager.
 4. **Hosting.** Move to a small always-on server with HTTPS (a reverse proxy instead of ngrok),
    off-machine backups and an uptime check that alerts you when the server is down.
+   **Built in Week 11** (docs/deployment.md): `deploy/install.sh`, Caddy, encrypted off-site
+   backups, the uptime heartbeat, updates that roll back. What is left is renting the server and
+   filling in `backend/.env`.
 5. **When volume or a second business needs it:**
    - Postgres (with pgvector) instead of SQLite. The code already uses SQLAlchemy and Alembic.
    - The worker as its own process, so the web server and sending can scale apart.

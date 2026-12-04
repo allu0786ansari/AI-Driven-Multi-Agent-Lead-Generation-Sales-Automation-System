@@ -47,7 +47,10 @@ interface AuthState {
   signIn: (email: string, password: string) => Promise<void>;
   /** After a password change: the old token no longer works, this is the new one. */
   replaceToken: (token: string) => Promise<void>;
+  /** Signs out here: the server stops accepting this token at once (Week 11). */
   signOut: () => void;
+  /** Signs out on every phone and computer (e.g. a lost phone). */
+  signOutEverywhere: () => Promise<void>;
   /** Reload who I am (e.g. after the business name changed). */
   refreshMe: () => Promise<void>;
 }
@@ -59,14 +62,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const queryClient = useQueryClient();
 
-  const signOut = useCallback(() => {
+  // Forget the token here only: used when the server already refused it (401).
+  const forget = useCallback(() => {
     setToken(null);
     setTokenState(null);
     setMe(null);
     queryClient.clear();
   }, [queryClient]);
 
-  useEffect(() => setUnauthorizedHandler(signOut), [signOut]);
+  useEffect(() => setUnauthorizedHandler(forget), [forget]);
+
+  // Plain fetch, not api(): a refusal must not call the 401 handler again.
+  const tell = useCallback((path: string) => {
+    const t = getToken();
+    return t ? fetch(path, { method: "POST", headers: { Authorization: `Bearer ${t}` } }).catch(() => undefined) : Promise.resolve(undefined);
+  }, []);
+
+  const signOut = useCallback(() => {
+    void tell("/api/auth/logout");
+    forget();
+  }, [tell, forget]);
+
+  const signOutEverywhere = useCallback(async () => {
+    await tell("/api/auth/logout-everywhere");
+    forget();
+  }, [tell, forget]);
 
   useEffect(() => {
     if (!token) return;
@@ -97,8 +117,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const can = useCallback((p: Permission) => me?.permissions.includes(p) ?? false, [me]);
 
   const value = useMemo(
-    () => ({ token, me, can, signIn, replaceToken, signOut, refreshMe }),
-    [token, me, can, signIn, replaceToken, signOut, refreshMe],
+    () => ({ token, me, can, signIn, replaceToken, signOut, signOutEverywhere, refreshMe }),
+    [token, me, can, signIn, replaceToken, signOut, signOutEverywhere, refreshMe],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

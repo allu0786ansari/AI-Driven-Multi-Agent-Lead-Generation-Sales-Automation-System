@@ -4,8 +4,9 @@
     python -m scripts.bootstrap serve    # prepare, then start the web server (the image's default)
 
 Steps, all safe to repeat on every start:
-1. Refuse to start with the default JWT_SECRET: the container is reachable from
-   the network, and anyone could sign tokens with the published default.
+1. Refuse to start on an unsafe configuration: the default JWT_SECRET (anyone
+   could sign tokens with the published default), unsigned webhooks, an off-site
+   backup without its key ... (app/ops/config_check.py; Week 11). Warnings are printed.
 2. Bring the database up to date (Alembic migrations).
 3. If there is no account yet and INITIAL_USER_EMAIL / INITIAL_USER_PASSWORD
    are set, create it (business name from INITIAL_BUSINESS_NAME or BUSINESS_NAME).
@@ -26,7 +27,6 @@ from pathlib import Path
 from app.config import BACKEND_DIR, get_settings
 
 log = logging.getLogger("bootstrap")
-WEAK_SECRETS = {"", "change-me-in-env", "changeme", "secret"}
 
 
 def _say(msg: str) -> None:
@@ -34,16 +34,17 @@ def _say(msg: str) -> None:
 
 
 def check_secrets() -> bool:
-    s = get_settings()
-    if s.jwt_secret in WEAK_SECRETS or len(s.jwt_secret) < 32:
-        _say(
-            "JWT_SECRET is missing, the default or shorter than 32 characters. Set a long random value in "
-            'backend/.env, e.g. the output of: python -c "import secrets; print(secrets.token_urlsafe(48))"'
-        )
-        return False
-    if s.meta_app_secret in WEAK_SECRETS:
-        _say("warning: META_APP_SECRET is the default - webhooks from Meta will be rejected until you set it")
-    return True
+    """Refuse to start on an unsafe configuration (app/ops/config_check.py); report the rest."""
+    from app.ops import config_check
+
+    ok = True
+    for f in config_check.findings(get_settings()):
+        if f.level == "error":
+            _say(f"cannot start: {f.text}")
+            ok = False
+        else:
+            _say(f"warning: {f.text}")
+    return ok
 
 
 def migrate() -> None:

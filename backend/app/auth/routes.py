@@ -5,11 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field
 
-from app.auth.deps import Db, SignedInUser, client_ip
+from app.auth.deps import Db, SignedInUser, client_ip, oauth2_scheme
 from app.db.models import User
 from app.domain.roles import ROLE_LABELS, permissions_of
 from app.services.auth import AuthService, SignedIn, principal_of
@@ -79,6 +79,22 @@ def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], db: Db, request
 def me(user: SignedInUser) -> MeResponse:
     """Works with a temporary password too, so the dashboard can ask for a new one."""
     return me_of(user)
+
+
+@router.post("/logout", status_code=204)
+def logout(user: SignedInUser, db: Db, token: Annotated[str, Depends(oauth2_scheme)]) -> Response:  # noqa: ARG001
+    """Sign out here: this token stops working at once, on the server too (Week 11)."""
+    AuthService(db).sign_out(token)
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.post("/logout-everywhere", status_code=204)
+def logout_everywhere(user: SignedInUser, db: Db, request: Request) -> Response:
+    """Sign out on every device (e.g. a lost phone). Sign in again afterwards."""
+    AuthService(db, client_ip(request)).sign_out_everywhere(user)
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.post("/password", response_model=TokenResponse)

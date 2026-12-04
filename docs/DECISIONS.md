@@ -1348,3 +1348,207 @@ try again" instead of a server error.
 - **Two businesses** on one installation can't see or change each other's leads, products, team,
   audit log, alerts, settings or performance. Every attempt answers 404, as if the item didn't
   exist. This prepares for several shops later (spec Section 8).
+
+---
+
+## D-058 - 2026-12-05 - Week 11 - Production hardening: headers, size limits, start-up checks
+
+**Decision:**
+- **Security headers on every answer** (app/security.py, one pure-ASGI middleware):
+  - A strict Content-Security-Policy. The dashboard may run only its own scripts and styles,
+    nothing inline, may not be framed, and may talk only to its own server. Checked in Chromium
+    on every page: no violations, so `style-src` needs no `'unsafe-inline'`.
+  - HSTS over HTTPS.
+  - `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP/CORP.
+  - Caching: `no-store` for the API, a year for the hashed dashboard files, `no-cache` for
+    index.html (so an update shows at once).
+- **Request size:** bodies over `MAX_REQUEST_MB` (5) are refused with 413 as they stream in, with
+  or without a Content-Length.
+- **Production mode:** the API docs are off (`API_DOCS` to turn them on), and so is the dev-server
+  CORS origin.
+- **Start-up check** (app/ops/config_check.py):
+  - In production the server refuses to start if:
+    - the JWT secret is weak;
+    - webhook signatures are off;
+    - the Meta verify token is weak in live mode;
+    - an off-site backup is configured without its key or bucket.
+  - Everything that is safe but not ready (test mode, no off-site copy, no uptime monitor, alerts
+    only logged, http address) is listed on Settings -> System under "Before real customers use
+    it".
+
+**Why:** the dashboard keeps its token in the browser (D-022), so the CSP is the main defence
+against injected script. The rest is what OWASP ASVS 5.0 Level 1 asks of any web application
+(docs/security_review.md).
+
+---
+
+## D-059 - 2026-12-05 - Week 11 - Monitoring: System page, system alerts, uptime heartbeat
+
+**Decision:**
+- **Settings -> System** shows each check in plain words, plus the setup list (D-058) and the
+  newest errors (masked). The checks are:
+  - database;
+  - background work (stuck if it has made no progress for 3 minutes);
+  - waiting work and failures in the last 24 hours;
+  - the daily backup and the off-site copy;
+  - the uptime monitor;
+  - disk space;
+  - errors in the last 15 minutes;
+  - the AI model (on request, timed).
+- **`/api/health` answers 503** when the server cannot do its job (no database, stuck worker), so
+  Docker and outside monitors see it. It shows no details without signing in.
+- **System alerts:** a new alert kind, to every active admin through the usual channels. It cannot
+  be switched off per person and is sent at most once per topic per day (hourly for errors). The
+  topics:
+  - an off-site backup failed;
+  - 5 errors in 15 minutes;
+  - the audit chain is broken (checked every 6 hours);
+  - the weekly audit fingerprint.
+- **Heartbeat to an uptime service** (`HEALTHCHECK_PING_URL`, e.g. healthchecks.io) every 5 minutes
+  while healthy. When the machine, the server or the worker stops, the pings stop and that service
+  alerts you. This is the only way to hear about a dead machine, since it cannot report itself.
+- **Logs:** an optional `LOG_FILE` (JSON, 10 MB x 5). Docker logs rotate the same way.
+
+**Why:** until now a failure was visible only to someone who happened to look at the server.
+
+---
+
+## D-060 - 2026-12-05 - Week 11 - Encrypted off-site backups
+
+**Decision:**
+- **What and when:** once a day the worker encrypts the newest daily backup and copies it to S3-compatible storage
+  (Amazon S3, Backblaze B2, Cloudflare R2, Wasabi, MinIO; boto3) or to a folder (a network drive,
+  or one Google Drive or OneDrive syncs).
+- **Checks and retention:** after the upload it checks that the copy arrived whole, and keeps the
+  newest 30.
+- **Fingerprints:** a small JSON with each business's audit-log head goes alongside, and is never
+  pruned.
+- **Encryption:**
+  - AES-256-GCM in 1 MiB chunks (the STREAM construction): any size without loading it into memory.
+  - Changing, reordering, cutting short or appending to a copy is detected.
+  - The key is `BACKUP_ENCRYPTION_KEY` (`scripts.backup keygen`). The installer creates one and
+    says to keep a copy in a password manager.
+- **Restore drill:** `offsite-list`, then `offsite-fetch NAME` (download, decrypt, integrity
+  check), then the usual `restore`. `decrypt` handles a copy downloaded by hand.
+- **Failures:** retried hourly; the admins are alerted once a day until it works.
+
+**Why:** the Week 6 backups sit on the same disk as the database. The storage company should not
+be able to read customers' data, and a damaged copy must not restore silently.
+
+---
+
+## D-061 - 2026-12-05 - Week 11 - How long customer data is kept
+
+**Decision:** a new settings section, **Customer data**:
+- **Erase inactive customers:** customers with no activity for N months (3 to 120; **off by
+  default**) are erased by the worker once a day.
+  - It works exactly like "Erase personal data". Each erasure is an audit entry by "system" with
+    the reason ("no activity for 24 months").
+  - Customers marked Bought are kept unless the admin chooses otherwise.
+  - At most 200 a day, each in its own transaction.
+- **Raw webhook copies** (the Activity page) are deleted after 90 days once handled; waiting or
+  retrying ones are never deleted.
+- **Preview:** the page shows what the next run would erase before anything is saved.
+
+**Why:** "storage limitation" (DPDP Act and most privacy laws), and the spec's open item
+"retention period to be agreed". The period is the business's decision, so it ships switched off,
+with the preview to make it a safe one.
+
+---
+
+## D-062 - 2026-12-05 - Week 11 - Deployment kit and updates that roll back
+
+**Decision:**
+- **`deploy/docker-compose.prod.yml`:** the app plus Caddy 2.10.
+  - Caddy serves HTTPS with automatic Let's Encrypt certificates and redirects HTTP. It limits
+    bodies to 6 MB and replaces any client-sent X-Forwarded-For.
+  - The app has no published port, and its logs rotate. Ollama is an optional profile.
+- **`deploy/install.sh` (Ubuntu 22.04/24.04):**
+  - installs Docker from Docker's repository, a firewall (SSH, 80, 443 only) and automatic
+    security updates;
+  - writes both .env files with new random secrets (`chmod 600`);
+  - starts everything and creates the first admin. Safe to run again.
+- **`deploy/update.py`** (Python standard library; Linux server or Windows PC):
+  1. refuses hand-edited files;
+  2. backs up inside the running app;
+  3. builds the new version while the old one serves, then swaps it;
+  4. waits for Docker's health check;
+  5. if the new version is unhealthy or restarting, it puts back the previous code, the previous
+     image and **the database from just before the update** (the new version may have migrated
+     it), and checks the old version is healthy again.
+
+  Exit codes say what happened.
+- **CI job "deploy"** runs the production stack for real:
+  - HTTPS, redirect and headers through Caddy;
+  - the app port closed, and a forged X-Forwarded-For ignored;
+  - an encrypted off-site copy and a restore drill;
+  - a good update;
+  - a broken update (a new migration that runs, then a start-up that fails), which must roll back
+    with the database restored (the new table gone, earlier data present).
+
+**Why:** the user chose to run it on a server for salespeople. Updates are when production systems
+break, and a failed migration without a database rollback is the classic way to lose a day.
+
+---
+
+## D-063 - 2026-12-05 - Week 11 - Sign-out on the server, and no common passwords
+
+**Decision:**
+- **Sign-out:**
+  - Tokens carry an ID. **Sign out** revokes that one token on the server (`revoked_tokens`,
+    forgotten once it would have expired). Before, the token stayed valid for up to 12 hours.
+  - **Sign out everywhere** (You page: "Lost a phone?") revokes every token of that person, and
+    is audited.
+- **Passwords:** new passwords must not be one of ~47,000 common or breached passwords (the UK
+  NCSC's 100,000 most used from Have I Been Pwned, plus SecLists' top 10,000; those of 8+
+  characters), nor the person's email.
+
+**Why:** two OWASP ASVS 5.0 Level 1 gaps found by the security review (7.4.1 server-side logout,
+6.2.4 breached passwords). Existing passwords keep working; the rule applies when one is chosen.
+
+---
+
+## D-064 - 2026-12-05 - Week 11 - Exact dependency versions and vulnerability scanning
+
+**Decision:**
+- **The image installs `backend/requirements.lock`:** exact versions resolved from
+  requirements.txt on Python 3.12, the image's version. Running without Docker keeps
+  requirements.txt.
+- **CI checks** on every push:
+  - the lock covers requirements.txt;
+  - pip-audit finds no known vulnerability in either file;
+  - `npm audit` (shipped code, high and above);
+  - Trivy finds no critical fixable vulnerability in the image.
+- **Fixed now:** react-router-dom 7.18.4 -> 7.18.7 for two advisories. Both concern server-side
+  rendering, which the dashboard doesn't use, but a patch release costs nothing.
+
+**Why:** an image built twice from version ranges can differ, and the second build is untested.
+Known vulnerabilities should stop a release, not be found by someone else.
+
+---
+
+## D-065 - 2026-12-05 - Week 11 - Replies go out at once, and several customers are answered in parallel
+
+**Found by the load test:**
+- **Batch sending:** the worker sent the replies only after the whole claimed batch (up to 50
+  incoming events) had been handled. With an instant test model nobody noticed. With a 20-second
+  model and 10 customers writing at once, the first customer's reply waited until the tenth was
+  done.
+- **One at a time:** customers were answered strictly one after another.
+
+**Decision:**
+- **Each event's reply and alerts are sent as soon as that event is handled.** The totals the
+  worker reports are unchanged.
+- **`WORKER_CONCURRENCY`** (default 1, up to 16): different customers are handled at the same
+  time.
+  - One customer's own messages are still handled one after another, in the order they arrived.
+    The key is their WhatsApp number or Instagram / Messenger ID (`ordering_key`); for our own
+    echoed messages, the recipient.
+  - This is safe since D-055: nothing holds the database while the model writes, and owner and
+    status changes are conditional.
+  - Set it to how many requests the model server runs at once (Ollama: `OLLAMA_NUM_PARALLEL`). On
+    one GPU, 2-4 is typical. More than the model can run in parallel only makes each answer slower.
+
+**Why:** the proposal's target is a first answer within a minute. With a slow local model, the
+model's speed is the limit, and the worker must not add to it. Measured before and after in
+RUNLOG Week 11.

@@ -82,6 +82,7 @@ class MessageOut(BaseModel):
     estimated_cost: Decimal
     error: str | None
     timestamp: datetime
+    sent_at: datetime | None = None  # Week 11: when it actually went out (outbound)
     kind: str | None = None  # text | template | private_reply | public_reply | comment | message
 
 

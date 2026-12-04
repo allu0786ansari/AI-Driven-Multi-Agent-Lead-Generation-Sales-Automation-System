@@ -10,6 +10,7 @@ class AuditAction(StrEnum):
     LOGIN = "auth.login"
     LOGIN_FAILED = "auth.login_failed"
     PASSWORD_CHANGED = "auth.password_changed"
+    SIGNED_OUT_EVERYWHERE = "auth.signed_out_everywhere"  # Week 11
     USER_CREATED = "team.user_created"
     USER_UPDATED = "team.user_updated"  # name or role
     USER_DEACTIVATED = "team.user_deactivated"
@@ -46,6 +47,7 @@ LABELS: dict[str, str] = {
     AuditAction.LOGIN_FAILED: "Failed sign-in",
     AuditAction.LOGIN_LOCKED: "Locked out",
     AuditAction.PASSWORD_CHANGED: "Changed own password",
+    AuditAction.SIGNED_OUT_EVERYWHERE: "Signed out on all devices",
     AuditAction.USER_CREATED: "Person added",
     AuditAction.USER_UPDATED: "Person changed",
     AuditAction.USER_DEACTIVATED: "Person deactivated",
@@ -101,6 +103,8 @@ def describe(
         return f"{who} was locked out after {d.get('failures', 'several')} wrong passwords"
     if action == AuditAction.PASSWORD_CHANGED:
         return f"{actor} changed their own password"
+    if action == AuditAction.SIGNED_OUT_EVERYWHERE:
+        return f"{actor} signed out on all their devices"
     if action == AuditAction.USER_CREATED:
         role = "an admin" if d.get("role") == "admin" else "a salesperson"
         return f"{actor} added {d.get('email', who)} as {role}"
@@ -158,7 +162,10 @@ def describe(
             text = f"{actor} put {lead} back in the queue" + (f" (was {previous})" if previous else "")
         return text + (f" - note: {d['note']}" if d.get("note") else "")
     if action == AuditAction.LEAD_ERASED:
-        return f"{actor} erased the personal data of {target or 'a lead'}"
+        text = f"{actor} erased the personal data of {target or 'a lead'}"
+        if d.get("reason") == "retention":  # Week 11: Settings -> Customer data
+            text += f" (no activity for {d.get('months')} months)"
+        return text
     if action == AuditAction.ALERT_PREFERENCES_CHANGED:
         email = "email on" if d.get("email_on") else "email off"
         telegram = "Telegram on" if d.get("telegram") else "Telegram off"

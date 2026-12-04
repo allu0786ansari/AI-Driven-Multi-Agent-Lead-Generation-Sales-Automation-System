@@ -129,6 +129,7 @@ class NotificationKind(StrEnum):
     CUSTOMER_REPLIED = "customer_replied"  # a lead under human takeover wrote again
     MESSAGE_FAILED = "message_failed"  # a message to the customer could not be delivered (Week 6)
     LEAD_ASSIGNED = "lead_assigned"  # an admin gave you a lead (Week 8; by email/Telegram from Week 9)
+    SYSTEM = "system"  # about the installation itself, to admins only (Week 11: backups, errors ...)
 
 
 class NotificationStatus(StrEnum):

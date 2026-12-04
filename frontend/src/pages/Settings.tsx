@@ -59,6 +59,7 @@ export const SECTIONS: { key: string; label: string; render: () => ReactNode }[]
   { key: "prices", label: "Message prices", render: () => <Rates /> },
   { key: "alerts", label: "Who gets alerts", render: () => <AlertRouting /> },
   { key: "links", label: "Post and ad links", render: () => <ContentLinks /> },
+  { key: "customer-data", label: "Customer data", render: () => <CustomerData /> },
   { key: "system", label: "System", render: () => <System /> },
 ];
 
@@ -581,14 +582,15 @@ function ContentLinks() {
   );
 }
 
-type Health = {
-  status: string;
+type Check = { key: string; label: string; status: "ok" | "warn" | "bad" | "off"; detail: string };
+type SystemStatus = {
+  status: "ok" | "degraded" | "down";
   version: string;
-  llm_provider: string;
-  database: string;
-  llm?: string;
-  last_backup?: string | null;
-  meta_feedback?: "on" | "off";
+  env: string;
+  started_at: string;
+  checks: Check[];
+  setup: { level: "error" | "warning"; key: string; text: string }[];
+  errors: { at: string; where: string; message: string; trace_id: string }[];
 };
 type MetaEvents = { enabled: boolean; counts_by_status: Record<string, number> };
 
@@ -600,41 +602,203 @@ const META_STATUS: Record<string, string> = {
   cancelled: "cancelled",
 };
 
+const CHECK_COLOR: Record<Check["status"], string> = {
+  ok: "var(--ok)",
+  warn: "var(--warm)",
+  bad: "var(--danger)",
+  off: "var(--ink-3)",
+};
+const CHECK_WORD: Record<Check["status"], string> = { ok: "OK", warn: "Check", bad: "Problem", off: "Off" };
+
+/** Week 11: how the installation is running - every check in plain words, setup warnings, newest errors. */
 function System() {
   const { can } = useAuth();
-  const health = useQuery({ queryKey: ["health"], queryFn: () => api<Health>("/api/health?deep=true") });
-  const h = health.data;
+  const [deep, setDeep] = useState(false);
+  const status = useQuery({
+    queryKey: ["system-status", deep],
+    queryFn: () => api<SystemStatus>(`/api/system/status${deep ? "?deep=true" : ""}`),
+    enabled: can("system.view"),
+    refetchInterval: 30000,
+  });
   const meta = useQuery({
     queryKey: ["meta-events"],
     queryFn: () => api<MetaEvents>("/api/meta-events?limit=1"),
-    enabled: h?.meta_feedback === "on" && can("system.view"),
+    enabled: can("system.view"),
   });
+  const s = status.data;
   const metaCounts = Object.entries(meta.data?.counts_by_status ?? {})
     .map(([k, n]) => `${n} ${META_STATUS[k] ?? k}`)
     .join(", ");
   return (
-    <Block title="System" intro="How this installation is running. Change these in backend/.env and restart the server.">
-      {h ? (
-        <dl className="grid max-w-md grid-cols-[10rem_1fr] gap-y-1.5 text-sm">
-          <dt className="text-ink-3">Version</dt>
-          <dd>{h.version}</dd>
-          <dt className="text-ink-3">Database</dt>
-          <dd>{h.database === "ok" ? "Working" : "Not reachable"}</dd>
-          <dt className="text-ink-3">AI model</dt>
-          <dd>
-            {h.llm_provider === "fake" ? "Test mode (replies built from the product list only)" : "Ollama"}
-            {h.llm && h.llm !== "ok" && <span className="text-danger"> - {h.llm}</span>}
-          </dd>
-          <dt className="text-ink-3">Last backup</dt>
-          <dd>{h.last_backup ? dateTime(h.last_backup) : <span className="text-danger">None yet</span>}</dd>
-          <dt className="text-ink-3">Feedback to Meta</dt>
-          <dd>
-            {h.meta_feedback === "on" ? "On" : "Off"}
-            {h.meta_feedback === "on" && metaCounts && <span className="text-ink-3"> - {metaCounts}</span>}
-          </dd>
-        </dl>
-      ) : (
+    <Block title="System" intro="How this installation is running. Checked every 30 seconds; admins are alerted about backups, repeated errors and audit-log changes.">
+      {!can("system.view") ? (
+        <p className="text-sm text-ink-2">Only admins can see this.</p>
+      ) : status.isError ? (
+        <ErrorNote error={status.error} />
+      ) : !s ? (
         <Spinner />
+      ) : (
+        <div className="flex max-w-3xl flex-col gap-6">
+          <p className="text-sm text-ink-2">
+            Version {s.version} · started {dateTime(s.started_at)} ·{" "}
+            <span className="font-semibold" style={{ color: s.status === "ok" ? "var(--ok)" : s.status === "down" ? "var(--danger)" : "var(--warm)" }}>
+              {s.status === "ok" ? "All working" : s.status === "down" ? "Not working" : "Needs attention"}
+            </span>
+          </p>
+          <ul aria-label="Checks" className="divide-y divide-rule rounded-md border border-rule">
+            {s.checks.map((c) => (
+              <li key={c.key} data-check={c.key} className="grid grid-cols-[1.25rem_9rem_1fr] items-baseline gap-2 px-3 py-2.5 text-sm sm:grid-cols-[1.25rem_11rem_1fr]">
+                <span aria-hidden className="size-2.5 translate-y-[-1px] rounded-full" style={{ background: CHECK_COLOR[c.status] }} />
+                <span className="font-medium">
+                  {c.label}
+                  <span className="sr-only"> - {CHECK_WORD[c.status]}</span>
+                </span>
+                <span className="min-w-0 break-words text-ink-2">{c.detail}</span>
+              </li>
+            ))}
+            <li className="grid grid-cols-[1.25rem_9rem_1fr] items-baseline gap-2 px-3 py-2.5 text-sm sm:grid-cols-[1.25rem_11rem_1fr]">
+              <span />
+              <span className="font-medium">Feedback to Meta</span>
+              <span className="text-ink-2">{meta.data?.enabled ? `On${metaCounts ? ` - ${metaCounts}` : ""}` : "Off"}</span>
+            </li>
+          </ul>
+          <div>
+            <Button busy={status.isFetching && deep} onClick={() => setDeep(true)}>
+              {deep ? "Check the AI model again" : "Check the AI model"}
+            </Button>
+          </div>
+          {s.setup.length > 0 && (
+            <div>
+              <h3 className="text-sm font-semibold">Before real customers use it</h3>
+              <p className="mt-1 text-xs text-ink-3">Change these in backend/.env and restart the server.</p>
+              <ul aria-label="Setup" className="mt-2 flex flex-col gap-1.5 text-sm">
+                {s.setup.map((f) => (
+                  <li key={f.key + f.text} className="flex gap-2">
+                    <span aria-hidden className="mt-1.5 size-2 shrink-0 rounded-full" style={{ background: f.level === "error" ? "var(--danger)" : "var(--warm)" }} />
+                    <span className="min-w-0 break-words text-ink-2">{f.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div>
+            <h3 className="text-sm font-semibold">Newest errors</h3>
+            {s.errors.length === 0 ? (
+              <p className="mt-1 text-sm text-ink-2">None since the server started.</p>
+            ) : (
+              <ul aria-label="Errors" className="mt-2 flex flex-col gap-2 text-sm">
+                {s.errors.map((e, i) => (
+                  <li key={i} className="min-w-0 rounded-md bg-sheet-2 px-3 py-2">
+                    <p className="text-xs text-ink-3 tabular">
+                      {dateTime(e.at)} · {e.where} · trace {e.trace_id}
+                    </p>
+                    <p className="mt-0.5 break-words text-ink-2">{e.message}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+    </Block>
+  );
+}
+
+type Retention = { erase_inactive_after_months: number | null; keep_buyers: boolean; webhook_events_days: number };
+
+/** Week 11: how long customer data is kept (D-061). */
+function CustomerData() {
+  const editable = useAuth().can("settings.manage");
+  const qc = useQueryClient();
+  const toast = useToast();
+  const remote = useQuery({ queryKey: ["settings", "retention"], queryFn: () => api<Retention>("/api/settings/retention") });
+  const [form, setForm] = useState<Retention | null>(null);
+  useEffect(() => {
+    if (remote.data) setForm(remote.data);
+  }, [remote.data]);
+  const preview = useQuery({
+    queryKey: ["retention-preview", form],
+    queryFn: () => api<{ customers_to_erase: number; webhook_events_to_delete: number }>("/api/system/retention-preview", { method: "POST", json: form }),
+    enabled: !!form && form.erase_inactive_after_months !== 0,
+  });
+  const save = useMutation({
+    mutationFn: () => api<Retention>("/api/settings/retention", { method: "PUT", json: form }),
+    onSuccess: (d) => {
+      qc.setQueryData(["settings", "retention"], d);
+      toast.show("Saved. It applies at the next daily run.");
+    },
+  });
+  const on = form?.erase_inactive_after_months != null;
+  return (
+    <Block
+      editable={editable}
+      title="Customer data"
+      intro="How long customers' personal data is kept. Erasing works like Erase personal data on a lead: name, number and messages go; the anonymous numbers for Analytics stay. It cannot be undone, and older backups keep the data until they are replaced."
+    >
+      {!form ? (
+        <Spinner />
+      ) : (
+        <form
+          className="flex max-w-xl flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate();
+          }}
+        >
+          <Field label="Erase customers with no activity" htmlFor="r-on" hint="No message either way and no change for this long. Off until you decide (ask your lawyer what fits your business).">
+            <div className="flex flex-wrap items-center gap-2">
+              <Select
+                id="r-on"
+                value={on ? "on" : "off"}
+                onChange={(e) => setForm({ ...form, erase_inactive_after_months: e.target.value === "on" ? 24 : null })}
+                className="h-9 w-40"
+              >
+                <option value="off">Never</option>
+                <option value="on">After</option>
+              </Select>
+              {on && (
+                <>
+                  <Input
+                    aria-label="Months"
+                    type="number"
+                    min={3}
+                    max={120}
+                    required
+                    value={form.erase_inactive_after_months ?? 24}
+                    onChange={(e) => setForm({ ...form, erase_inactive_after_months: Number(e.target.value) })}
+                    className="h-9 w-24"
+                  />
+                  <span className="text-sm text-ink-2">months</span>
+                </>
+              )}
+            </div>
+          </Field>
+          {on && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={form.keep_buyers} onChange={(e) => setForm({ ...form, keep_buyers: e.target.checked })} />
+              Keep customers marked Bought (warranty, repeat orders)
+            </label>
+          )}
+          <Field label="Delete raw copies of what Meta sent after" htmlFor="r-events" hint="The Activity page. Only handled ones; they hold names, numbers and message text.">
+            <div className="flex items-center gap-2">
+              <Input id="r-events" type="number" min={7} max={3650} required value={form.webhook_events_days} onChange={(e) => setForm({ ...form, webhook_events_days: Number(e.target.value) })} className="h-9 w-24" />
+              <span className="text-sm text-ink-2">days</span>
+            </div>
+          </Field>
+          {preview.data && (
+            <p className="text-sm text-ink-2" data-testid="retention-preview">
+              With these settings the next daily run erases {preview.data.customers_to_erase} customer
+              {preview.data.customers_to_erase === 1 ? "" : "s"} and deletes {preview.data.webhook_events_to_delete} raw message
+              {preview.data.webhook_events_to_delete === 1 ? "" : "s"}.
+            </p>
+          )}
+          <div>
+            <Button tone="primary" type="submit" busy={save.isPending}>
+              Save
+            </Button>
+          </div>
+          {save.isError && <ErrorNote error={save.error} />}
+        </form>
       )}
     </Block>
   );

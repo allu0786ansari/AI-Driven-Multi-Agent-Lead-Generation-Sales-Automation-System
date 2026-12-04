@@ -93,7 +93,10 @@ def test_every_dashboard_route_checks_a_permission(
     from app.domain import roles
 
     monkeypatch.setitem(roles.ROLE_PERMISSIONS, Role.SALESPERSON, frozenset())
-    open_on_purpose = {"/api/health", "/api/auth/login", "/api/auth/me", "/api/auth/password"}
+    open_on_purpose = {
+        "/api/health", "/api/auth/login", "/api/auth/me", "/api/auth/password",
+        "/api/auth/logout", "/api/auth/logout-everywhere",  # Week 11: your own session only
+    }  # fmt: skip
     checked, open_ = 0, []
     for path, ops in client.get("/openapi.json").json()["paths"].items():
         if not path.startswith("/api") or path in open_on_purpose:

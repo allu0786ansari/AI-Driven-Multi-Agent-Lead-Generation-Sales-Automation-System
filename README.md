@@ -12,7 +12,9 @@ settings, templates, message prices and alert routing from the dashboard, and
 repeated wrong passwords lock an account until it cools down or an admin
 unlocks it. Week 10 adds the Audit log page (who did what, in plain words, with
 filters, Excel export and a tamper-evident chain) and drills with several people
-acting at once; that completes Phase 2.
+acting at once; that completes Phase 2. Week 11 makes it ready for a server: one-command
+install with HTTPS, updates that roll back, encrypted off-site backups, alerts and a System page,
+a security review, and a customer-data retention setting (docs/deployment.md).
 
 ## Documents
 
@@ -24,6 +26,8 @@ acting at once; that completes Phase 2.
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Every change made during development that differs from the proposal/spec, and why |
 | [docs/meta_setup.md](docs/meta_setup.md) | Meta/WhatsApp setup checklist, webhook settings, template and opt-in drafts, feedback to Meta |
 | [docs/docker.md](docs/docker.md) | Running it in Docker: first start, moving existing data, backups, Ollama, ngrok, troubleshooting |
+| [docs/deployment.md](docs/deployment.md) | Running it for real: a server with HTTPS, off-site backups, monitoring, updates with rollback, the office-PC option |
+| [docs/security_review.md](docs/security_review.md) | Security review against OWASP ASVS 5.0 Level 1: what is in place, how it is tested, known gaps |
 | [docs/demo_script.md](docs/demo_script.md) | Stakeholder demo: a simulated rehearsal and the live version |
 | [docs/limitations_and_next_phase.md](docs/limitations_and_next_phase.md) | Known limitations, measured figures, costs, the Phase 2 close-out and the next-phase plan |
 | [docs/architecture.md](docs/architecture.md) | How the backend is organised (Phase 2): domain, repositories, services, permissions, concurrency, what stays function-style |
@@ -36,6 +40,7 @@ backend/     FastAPI service (webhooks, agents, API, worker)
 frontend/    React dashboard (Week 4), served by the backend at /
 docs/        Proposal, spec, runlog, decisions, Meta setup, Docker guide, demo script
 Dockerfile, docker-compose*.yml   Container build and start (docs/docker.md)
+deploy/                           Server: Caddy HTTPS, install.sh, update.py (docs/deployment.md)
 ```
 
 ## Workflow

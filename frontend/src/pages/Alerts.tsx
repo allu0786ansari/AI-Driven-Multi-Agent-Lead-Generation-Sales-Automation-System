@@ -11,6 +11,7 @@ const KIND: Record<Notification["kind"], { label: string; color: string }> = {
   customer_replied: { label: "Customer replied", color: "var(--ink-2)" },
   message_failed: { label: "Not delivered", color: "var(--danger)" },
   lead_assigned: { label: "Given to you", color: "var(--ok)" },
+  system: { label: "System", color: "var(--ink)" },
 };
 const OTHER = { label: "Alert", color: "var(--ink-2)" }; // a kind this version doesn't know yet
 
@@ -77,7 +78,7 @@ export function Alerts() {
             const body = n.body.split("\n").filter((line) => line && !line.startsWith("Open: "));
             return (
               <li key={n.notification_id} className="border-b border-rule">
-                <Link to={n.lead_id ? `/leads/${n.lead_id}` : "/leads"} className="flex gap-4 px-3 py-4 hover:bg-sheet-2">
+                <Link to={n.kind === "system" ? "/settings/system" : n.lead_id ? `/leads/${n.lead_id}` : "/leads"} className="flex gap-4 px-3 py-4 hover:bg-sheet-2">
                   <span className="mt-1.5 size-2.5 shrink-0 rounded-full" style={{ background: n.read_at ? "transparent" : k.color, border: `2px solid ${k.color}` }} />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-baseline justify-between gap-x-3">

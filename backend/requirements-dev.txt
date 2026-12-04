@@ -3,3 +3,5 @@ pytest>=9.1,<10.0
 ruff>=0.17,<1.0
 # Test client transport (Starlette 1.8+ deprecates plain httpx for TestClient)
 httpx2>=2.13,<3.0
+# Week 11: a stand-in S3 for the off-site backup tests
+moto[s3]>=5.1,<6.0

@@ -43,7 +43,7 @@ from tests.conftest import TEST_PASSWORD, add_member, login, signed_post
 
 SECTIONS = [
     "business", "qualification", "assignment", "nurture", "messaging",
-    "templates", "rates", "alerts", "content_products",
+    "templates", "rates", "alerts", "content_products", "retention",  # Week 11
 ]  # fmt: skip
 
 

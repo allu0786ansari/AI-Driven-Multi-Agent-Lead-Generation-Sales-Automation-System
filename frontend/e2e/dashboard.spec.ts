@@ -471,6 +471,36 @@ test("week 10: the audit log, filtered, checked and exported", async ({ page }) 
   await expect(page.getByRole("list", { name: "Audit entries" }).locator("li").first()).toBeVisible();
 });
 
+test("week 11: system status, customer data, and a strict content security policy", async ({ page }) => {
+  const violations: string[] = [];
+  await page.exposeFunction("__csp", (t: string) => violations.push(t));
+  await page.addInitScript(() =>
+    document.addEventListener("securitypolicyviolation", (e) =>
+      (window as unknown as { __csp: (t: string) => void }).__csp(`${e.violatedDirective} ${e.blockedURI}`),
+    ),
+  );
+  await signIn(page);
+  const nav = page.getByRole("navigation", { name: "Main" }).first();
+  for (const name of ["Analytics", "Products", "Team", "Audit log", "Alerts"]) {
+    await nav.getByRole("link", { name }).click();
+    await page.waitForLoadState("networkidle");
+  }
+  await page.goto("/settings/system");
+  const checks = page.getByRole("list", { name: "Checks" });
+  await expect(checks.locator('[data-check="database"]')).toContainText("Working");
+  await expect(checks.locator('[data-check="worker"]')).toContainText("Running");
+  await expect(page.getByRole("list", { name: "Setup" })).toContainText("Test mode");
+  await page.getByRole("button", { name: "Check the AI model" }).click();
+  await expect(checks.locator('[data-check="model"]')).toContainText("Test model");
+  await page.screenshot({ path: `${SHOTS}/28-system.png`, fullPage: true });
+  await page.goto("/settings/customer-data");
+  await expect(page.getByTestId("retention-preview")).toContainText("erases 0 customers");
+  await page.getByLabel("Erase customers with no activity").selectOption("on");
+  await expect(page.getByTestId("retention-preview")).toContainText("erases 0 customers");
+  await page.screenshot({ path: `${SHOTS}/29-customer-data.png`, fullPage: true });
+  expect(violations).toEqual([]);
+});
+
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
@@ -499,7 +529,7 @@ test.describe("phone", () => {
     await expect(page.getByRole("heading", { name: "Your account" })).toBeVisible();
     for (const name of ["Settings", "Team", "Activity"]) await expect(page.getByRole("link", { name })).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/18-phone-account.png`, fullPage: true });
-    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page).toHaveURL(/\/login/);
   });
 });

@@ -1,9 +1,37 @@
 PROJECT PROPOSAL
 AI-Driven Multi-Agent Lead Generation & Sales Automation System
 ==================================================================
-Revision 11 - 4 December 2026 (Week 10 build: audit log; Phase 2
-complete)
+Revision 12 - 5 December 2026 (Week 11 build: ready for a server)
 (Companion document: technical_implementation_spec.txt)
+
+
+REVISION 12 NOTES (see docs/DECISIONS.md D-058 to D-064)
+---------------------------------------------------------
+- After Phase 2, two weeks prepare the system for salespeople to use
+  every day on a server. Week 11 (built) covers the server side:
+  - Installing on a rented server takes one command. It gets a secure
+    https:// address with a free certificate, a firewall and automatic
+    security updates.
+  - Updates take one command, and undo themselves (code and data) if
+    the new version does not start properly.
+  - Backups are encrypted and copied off the server every day, to
+    cloud storage or a folder, with a monthly 5-minute restore check.
+  - The admins are told when something goes wrong: a failed backup,
+    repeated errors, a changed audit log. An outside service is told
+    when the whole server stops. Settings -> System shows everything in
+    plain words.
+  - Security reviewed against the OWASP standard for web applications
+    (docs/security_review.md); two gaps fixed (signing out now ends the
+    session on the server; common passwords are refused).
+  - How long customers' data is kept is now a setting, off until the
+    business decides.
+  - Load test: 10 salespeople working while customers write in, with a
+    slow (20-second) AI model: the dashboard stays fast. How fast
+    customers are answered depends on the model's speed (RUNLOG Week 11).
+- Week 12: a go-live checker for the Meta connection, the server and
+  the model; the dashboard as a phone app with alerts; comparison with
+  the "before" figures; guides for salespeople and admins.
+- Guide for the server: docs/deployment.md.
 
 
 REVISION 11 NOTES (see docs/DECISIONS.md D-054 to D-057)
@@ -582,6 +610,15 @@ Week 10 (built, Rev 11): audit log page and team drills
     tamper-evident; drills with several people acting at once
     (results per salesperson were built in Week 8)
 Phase 2 complete (Rev 11).
+
+PRODUCTION READINESS (Rev 12)
+Week 11 (built): server, security, backups, monitoring
+  - One-command install on a server with HTTPS; updates that roll back;
+    encrypted off-site backups; alerts and a System page; customer-data
+    retention setting; security review
+Week 12: go-live readiness
+  - Go-live checker; phone app with alerts; before/after comparison;
+    guides
 
 
 9. SUCCESS CRITERIA FOR PROTOTYPE

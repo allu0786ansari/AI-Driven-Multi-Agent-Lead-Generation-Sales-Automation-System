@@ -14,7 +14,7 @@ from app.llm.ollama import OllamaClient
 def get_llm_client() -> LLMClient:
     settings = get_settings()
     if settings.llm_provider == "fake":
-        return FakeLLMClient()
+        return FakeLLMClient(delay_seconds=settings.fake_llm_delay_seconds)
     return OllamaClient(
         base_url=settings.ollama_base_url,
         model=settings.ollama_model,

@@ -74,14 +74,34 @@ class PlainFormatter(logging.Formatter):
         return super().format(record)
 
 
-def configure_logging(level: str = "INFO", json_output: bool = True) -> None:
+def configure_logging(level: str = "INFO", json_output: bool = True, log_file: str = "") -> None:
+    """Log to stdout; also to `log_file` (rotated at 10 MB, 5 kept - Week 11) when given.
+
+    ERROR records are also kept in memory for the System page (app/ops/errors.py).
+    """
+    from logging.handlers import RotatingFileHandler
+    from pathlib import Path
+
+    from app.ops.errors import RECENT_ERRORS
+
+    formatter: logging.Formatter = (
+        JsonFormatter()
+        if json_output
+        else PlainFormatter("%(asctime)s %(levelname)s [%(trace_id)s] %(name)s: %(message)s")
+    )
     handler = logging.StreamHandler(sys.stdout)
-    if json_output:
-        handler.setFormatter(JsonFormatter())
-    else:
-        handler.setFormatter(PlainFormatter("%(asctime)s %(levelname)s [%(trace_id)s] %(name)s: %(message)s"))
+    handler.setFormatter(formatter)
+    handlers: list[logging.Handler] = [handler, RECENT_ERRORS]
+    if log_file:
+        Path(log_file).parent.mkdir(parents=True, exist_ok=True)
+        to_file = RotatingFileHandler(log_file, maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8")
+        to_file.setFormatter(JsonFormatter())  # one JSON object per line, whatever the console shows
+        handlers.append(to_file)
     root = logging.getLogger()
-    root.handlers[:] = [handler]
+    for old in root.handlers:
+        if isinstance(old, RotatingFileHandler):
+            old.close()
+    root.handlers[:] = handlers
     root.setLevel(level.upper())
     # Uvicorn's access log would print raw query strings; keep it but quieter.
     logging.getLogger("uvicorn.access").setLevel("WARNING")

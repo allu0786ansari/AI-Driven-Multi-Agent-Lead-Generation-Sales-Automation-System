@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     worker_poll_seconds: float = 2.0
     worker_max_attempts: int = 5
     worker_backoff_base_seconds: float = 5.0
+    # Week 11: customers answered at the same time (each customer's own messages stay in order).
+    # Set it to how many requests the model server runs at once (Ollama: OLLAMA_NUM_PARALLEL).
+    worker_concurrency: int = Field(default=1, ge=1, le=16)
 
     # LLM
     llm_provider: Literal["ollama", "fake"] = "ollama"
@@ -171,6 +174,36 @@ class Settings(BaseSettings):
 
     extra_cors_origins: list[str] = Field(default_factory=list)
 
+    # ---- Week 11: running in production (D-058 - D-061) ----
+    # Interactive API docs at /docs. Empty = on, except when APP_ENV=production.
+    api_docs: bool | None = None
+    max_request_mb: float = 5.0  # larger request bodies are refused (413)
+    log_file: str = ""  # also write the log to this file, rotated at 10 MB, 5 kept
+
+    # Encrypted copies of the daily backup somewhere other than this machine
+    offsite_backup: Literal["off", "folder", "s3"] = "off"
+    offsite_backup_dir: str = ""  # "folder": a USB drive, network share or synced cloud folder
+    offsite_backup_keep: int = 30  # newest off-site copies kept
+    backup_encryption_key: str = ""  # python -m scripts.backup keygen; keep a copy elsewhere!
+    s3_endpoint_url: str = ""  # empty = AWS; else Backblaze B2, Cloudflare R2, Wasabi, MinIO ...
+    s3_region: str = "auto"
+    s3_bucket: str = ""
+    s3_prefix: str = "lead-desk/"
+    s3_access_key_id: str = ""
+    s3_secret_access_key: str = ""
+
+    # Monitoring
+    # An uptime service's "heartbeat" URL (healthchecks.io, Uptime Kuma push, Better Stack ...).
+    # Called every few minutes while the server and its worker are healthy; when the calls
+    # stop, that service alerts you - also when this whole machine is down.
+    healthcheck_ping_url: str = ""
+    healthcheck_ping_minutes: float = 5.0
+    error_alert_threshold: int = 5  # this many errors within 15 minutes alert the admins
+    worker_stale_seconds: float = 180.0  # no worker loop for this long = the worker is stuck
+
+    # Load tests only: the test model waits this long before answering (scripts/loadtest.py)
+    fake_llm_delay_seconds: float = 0.0
+
     # Relative paths in .env are relative to the backend folder, not to wherever
     # the command was started from.
     @field_validator("database_url")
@@ -184,7 +217,13 @@ class Settings(BaseSettings):
         return v
 
     @field_validator(
-        "catalog_path", "sheets_csv_path", "google_service_account_file", "frontend_dist", "backup_dir"
+        "catalog_path",
+        "sheets_csv_path",
+        "google_service_account_file",
+        "frontend_dist",
+        "backup_dir",
+        "offsite_backup_dir",
+        "log_file",
     )
     @classmethod
     def _absolute_file_path(cls, v: str) -> str:
@@ -203,6 +242,11 @@ class Settings(BaseSettings):
             raise ValueError(f"unknown time zone {v!r} (example: Asia/Kolkata)") from exc
         return v
 
+    @field_validator("api_docs", mode="before")
+    @classmethod
+    def _blank_is_default(cls, v: object) -> object:
+        return None if isinstance(v, str) and not v.strip() else v  # "API_DOCS=" in .env
+
     @field_validator("alert_channels", mode="before")
     @classmethod
     def _split_channels(cls, v: object) -> object:
@@ -213,6 +257,10 @@ class Settings(BaseSettings):
                 return json.loads(text)
             return [c.strip() for c in text.split(",") if c.strip()]
         return v
+
+    @property
+    def docs_enabled(self) -> bool:
+        return self.api_docs if self.api_docs is not None else self.app_env != "production"
 
     @property
     def is_sqlite(self) -> bool:

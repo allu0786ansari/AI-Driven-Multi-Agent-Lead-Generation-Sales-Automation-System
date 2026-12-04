@@ -8,11 +8,17 @@ from functools import lru_cache
 import jwt
 from sqlalchemy.orm import Session
 
-from app.auth.security import create_access_token, decode_access_token, hash_password, verify_password
+from app.auth.security import (
+    create_access_token,
+    decode_access_token,
+    hash_password,
+    validate_password,
+    verify_password,
+)
 from app.config import get_settings
 from app.db.base import utcnow
 from app.db.enums import SignInOutcome
-from app.db.models import User
+from app.db.models import RevokedToken, User
 from app.domain.audit import AuditAction
 from app.domain.errors import AuthenticationFailed, RuleViolation, TooManyAttempts
 from app.domain.principal import Principal
@@ -66,6 +72,8 @@ class AuthService:
             claims = decode_access_token(token)
         except jwt.PyJWTError:
             raise AuthenticationFailed(_BAD_TOKEN) from None
+        if claims.token_id and self._session.get(RevokedToken, claims.token_id) is not None:
+            raise AuthenticationFailed(_BAD_TOKEN)  # signed out (Week 11)
         user = self._session.get(User, claims.subject)
         if (
             user is None
@@ -78,6 +86,34 @@ class AuthService:
 
     def principal_from_token(self, token: str) -> Principal:
         return principal_of(self.user_from_token(token))
+
+    def sign_out(self, token: str) -> None:
+        """This token stops working at once (the others of the same person keep working)."""
+        try:
+            claims = decode_access_token(token)
+        except jwt.PyJWTError:
+            return
+        if claims.token_id and self._session.get(RevokedToken, claims.token_id) is None:
+            expires = claims.expires_at or utcnow()
+            self._session.add(RevokedToken(jti=claims.token_id, user_id=claims.subject, expires_at=expires))
+            self._session.flush()
+
+    def sign_out_everywhere(self, user: User) -> None:
+        """Every token of this person stops working, on every device (a lost phone)."""
+        user.token_version += 1
+        AuditService(self._session, principal_of(user), self._ip).record(
+            AuditAction.SIGNED_OUT_EVERYWHERE, target_type="user", target_id=user.user_id
+        )
+        self._session.flush()
+
+    def prune_revoked(self) -> int:
+        """Forget signed-out tokens that have expired anyway."""
+        from sqlalchemy import delete
+
+        return (
+            self._session.execute(delete(RevokedToken).where(RevokedToken.expires_at < utcnow())).rowcount
+            or 0
+        )
 
     # ----------------------------------------------------------------- sign in
 
@@ -138,6 +174,7 @@ class AuthService:
             raise RuleViolation("Your current password is not correct")
         if current == new:
             raise RuleViolation("Choose a password different from the current one")
+        validate_password(new, user.email)
         user.password_hash = hash_password(new)  # raises PasswordPolicyError if too short/long
         user.must_change_password = False
         user.token_version += 1

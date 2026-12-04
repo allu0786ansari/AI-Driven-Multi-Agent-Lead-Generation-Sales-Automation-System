@@ -100,7 +100,7 @@ function MorePages() {
 }
 
 export function Account() {
-  const { me } = useAuth();
+  const { me, signOutEverywhere } = useAuth();
   const toast = useToast();
   const [formKey, setFormKey] = useState(0);
   return (
@@ -134,6 +134,13 @@ export function Account() {
             setFormKey((k) => k + 1);
           }}
         />
+      </section>
+      <section className="border-t border-rule px-5 py-8 md:px-8">
+        <h2 className="text-[19px] font-semibold">Lost a phone?</h2>
+        <p className="mt-1 max-w-prose text-sm text-ink-2">Sign out on every phone and computer, this one included. Then sign in again here.</p>
+        <Button className="mt-4" onClick={() => void signOutEverywhere()}>
+          Sign out everywhere
+        </Button>
       </section>
     </div>
   );

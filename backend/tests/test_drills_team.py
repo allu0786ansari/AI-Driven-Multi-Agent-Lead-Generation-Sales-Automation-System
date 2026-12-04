@@ -31,6 +31,8 @@ from tests.conftest import add_member, login, register_business, signed_post
 # a new route is refused to salespeople until someone decides otherwise here.
 PUBLIC = {("POST", "/api/auth/login"), ("GET", "/api/health")}
 SIGNED_IN_ANY = {("GET", "/api/auth/me"), ("POST", "/api/auth/password")}
+# Week 11: these end the session they are called with; checked signed-out here, signed-in in test_week11.
+SIGN_OUT = {("POST", "/api/auth/logout"), ("POST", "/api/auth/logout-everywhere")}
 FOR_SALESPEOPLE = {
     ("GET", "/api/leads"), ("GET", "/api/leads/counts"), ("GET", "/api/leads/{lead_id}"),
     ("PATCH", "/api/leads/{lead_id}"), ("POST", "/api/leads/{lead_id}/takeover"),
@@ -71,10 +73,13 @@ def test_every_route_needs_sign_in_and_the_right_role(
 ) -> None:
     routes = _routes(client)
     assert len(routes) > 60  # all the routers really are there
-    unknown = (FOR_SALESPEOPLE | SIGNED_IN_ANY | PUBLIC) - set(routes)
+    unknown = (FOR_SALESPEOPLE | SIGNED_IN_ANY | PUBLIC | SIGN_OUT) - set(routes)
     assert not unknown, f"listed here but no such route: {unknown}"
     for method, path in routes:
         if (method, path) in PUBLIC:
+            continue
+        if (method, path) in SIGN_OUT:
+            assert _call(client, method, path).status_code == 401, (method, path)
             continue
         anonymous = _call(client, method, path)
         assert anonymous.status_code == 401, (method, path, anonymous.status_code)

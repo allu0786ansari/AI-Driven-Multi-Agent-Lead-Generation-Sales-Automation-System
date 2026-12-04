@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app import __version__
@@ -18,6 +19,9 @@ from app.db.models import InboundEvent, MetaEvent
 from app.db.session import get_db
 from app.domain.roles import Permission
 from app.llm.factory import get_llm_client
+from app.ops import retention
+from app.ops.health import SystemHealth
+from app.ops.retention import RetentionPolicy
 from app.router.dispatcher import registered_types
 
 router = APIRouter(prefix="/api", tags=["system"])
@@ -35,20 +39,25 @@ def _last_backup() -> str | None:
 
 @router.get("/health")
 async def health(
+    request: Request,
+    response: Response,
     db: Annotated[Session, Depends(get_db)],
     deep: Annotated[bool, Query(description="Also check that the LLM is reachable")] = False,
 ) -> dict[str, Any]:
+    """For uptime monitors and Docker: 503 when the server cannot do its job (no database,
+    or a stuck background worker). No sign-in; no details beyond the summary (Week 11)."""
     settings = get_settings()
-    try:
-        await run_in_threadpool(db.execute, text("SELECT 1"))
-        db_ok = True
-    except Exception:  # noqa: BLE001
-        db_ok = False
+    report = await run_in_threadpool(
+        lambda: SystemHealth(db, getattr(request.app.state, "worker", None), settings).report(full=False)
+    )
+    db_check = report.check("database")
+    worker_check = report.check("worker")
     result: dict[str, Any] = {
-        "status": "ok" if db_ok else "degraded",
+        "status": report.status,
         "version": __version__,
         "env": settings.app_env,
-        "database": "ok" if db_ok else "error",
+        "database": "ok" if db_check and db_check.status == "ok" else "error",
+        "worker": worker_check.status if worker_check else "unknown",
         "llm_provider": settings.llm_provider,
         "handlers": registered_types(),
         "last_backup": _last_backup(),
@@ -57,9 +66,48 @@ async def health(
     if deep:
         llm_ok = await run_in_threadpool(get_llm_client().health)
         result["llm"] = "ok" if llm_ok else "unreachable or model not pulled"
-        if not llm_ok:
+        if not llm_ok and result["status"] == "ok":
             result["status"] = "degraded"
+    if report.status == "down":
+        response.status_code = 503
     return result
+
+
+@router.get("/system/status", dependencies=[allow(Permission.SYSTEM_VIEW)])
+async def system_status(
+    request: Request,
+    me: CurrentPrincipal,  # noqa: ARG001 - signed in, with the permission
+    db: Annotated[Session, Depends(get_db)],
+    deep: Annotated[bool, Query(description="Also time a request to the AI model")] = False,
+) -> dict[str, Any]:
+    """Every check in plain words, setup warnings and the newest errors (Settings -> System)."""
+    settings = get_settings()
+    report = await run_in_threadpool(
+        lambda: SystemHealth(db, getattr(request.app.state, "worker", None), settings).report(full=True)
+    )
+    out = report.as_dict()
+    if deep:
+        started = time.monotonic()
+        ok = await run_in_threadpool(get_llm_client().health)
+        seconds = round(time.monotonic() - started, 2)
+        if settings.llm_provider == "fake":
+            detail = "Test model (no AI): replies are built from the product list"
+        elif ok:
+            detail = f"{settings.ollama_model} answered in {seconds} s"
+        else:
+            detail = f"{settings.ollama_model} at {settings.ollama_base_url} is not reachable or not pulled"
+        out["checks"].append(
+            {"key": "model", "label": "AI model", "status": "ok" if ok else "bad", "detail": detail}
+        )
+    return out
+
+
+@router.post("/system/retention-preview", dependencies=[allow(Permission.SETTINGS_VIEW)])
+def retention_preview(
+    body: RetentionPolicy, me: CurrentPrincipal, db: Annotated[Session, Depends(get_db)]
+) -> dict[str, int]:
+    """What these Customer data settings would do on the next daily run (nothing is changed)."""
+    return retention.preview(db, me.business_id, body)
 
 
 class EventOut(BaseModel):

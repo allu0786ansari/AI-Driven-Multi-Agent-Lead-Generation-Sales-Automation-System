@@ -517,3 +517,31 @@ class SignInAttempt(Base):
     ip: Mapped[str] = mapped_column(String(64), default="")
     outcome: Mapped[str] = mapped_column(String(16))  # SignInOutcome
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class RevokedToken(Base):
+    """A sign-in token that was signed out before it expired (Week 11, D-063).
+
+    Checked on every request; removed once the token would have expired anyway.
+    """
+
+    __tablename__ = "revoked_tokens"
+
+    jti: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(36))
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+
+
+class SystemStatus(Base):
+    """Facts about the installation itself, kept between restarts (Week 11, D-058).
+
+    One row per key: the last off-site backup, the last uptime ping, when the
+    admins were last told about a problem (so they are not told every minute).
+    Not tied to a business: one installation, one server.
+    """
+
+    __tablename__ = "system_status"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)

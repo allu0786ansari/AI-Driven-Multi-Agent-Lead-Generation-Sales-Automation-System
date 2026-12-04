@@ -97,6 +97,18 @@ def catalog(user):  # noqa: ANN001, ANN201
 
 
 @pytest.fixture(autouse=True)
+def quiet_ops() -> Iterator[None]:
+    """Week 11: errors logged by earlier tests must not count against this one's health."""
+    from app.ops.errors import RECENT_ERRORS
+    from app.worker import heartbeat
+
+    RECENT_ERRORS.clear()
+    heartbeat.reset()
+    yield
+    RECENT_ERRORS.clear()
+
+
+@pytest.fixture(autouse=True)
 def isolated_handlers() -> Iterator[None]:
     saved = dict(dispatcher._HANDLERS)
     yield

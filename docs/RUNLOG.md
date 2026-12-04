@@ -1467,3 +1467,180 @@ Nothing new is needed in `.env`.
 ### Next
 **Phase 2 is complete.** The proposed next phase (going live with Meta, the model choice, hosting,
 and more than one shop) is in docs/limitations_and_next_phase.md.
+
+---
+
+## Week 11 - Ready for a server: deployment, hardening, off-site backups, monitoring, retention (2026-12-05) - branch `week-11`
+
+Plan, after Phase 2: everything on the build side for salespeople to use the system every day on a
+server. Decisions D-058 to D-064. Guides: [docs/deployment.md](deployment.md) and
+[docs/security_review.md](security_review.md).
+
+### What was built
+
+| Area | Where | Notes |
+|---|---|---|
+| Server kit | `deploy/` | Caddy (automatic HTTPS) in front of the app, `install.sh` for Ubuntu (Docker, firewall, security updates, secrets, first admin), `update.py` (backup, build, swap, health check, **rollback of code and database**) |
+| Security | `app/security.py`, `app/ops/config_check.py`, `app/auth/` | Strict CSP and other headers; 5 MB request limit; API docs off in production; refuses to start on unsafe settings; **sign-out ends the session on the server**; **Sign out everywhere** (You page); common and breached passwords refused |
+| Off-site backups | `app/ops/offsite.py`, `app/ops/crypto.py`, `scripts/backup.py` | Daily encrypted copy (AES-256-GCM) to S3-compatible storage or a folder; `offsite-list`, `offsite-fetch`, `decrypt`, `keygen` |
+| Monitoring | Settings -> **System**, `app/ops/health.py`, `app/ops/jobs.py` | Every check in plain words, what is not set up yet, newest errors; system alerts to admins (backup failed, repeated errors, audit log changed, weekly fingerprint); heartbeat to an uptime service; `/api/health` 503 when down; rotating logs |
+| Customer data | Settings -> **Customer data**, `app/ops/retention.py` | Erase customers inactive for N months (off by default, buyers kept), raw webhook copies after 90 days, with a preview |
+| Dependencies | `backend/requirements.lock`, CI | The image installs exact versions; pip-audit, npm audit and Trivy on every push; react-router-dom 7.18.7 |
+| Load test | `scripts/loadtest.py` | A team working while customers write in, with a slow model |
+
+### Test results (sandbox)
+
+- **Backend:** `pytest` **559 passed** on Python 3.13 and 3.11 (514 from Week 10 + 45 new:
+  test_week11_ops, test_deploy_update). `ruff check` and `ruff format --check` clean (now also
+  deploy/). `alembic check` clean, and the 0010 -> 0011 -> 0010 -> 0011 round trip works.
+- **Mutation checks: 20, all caught.**
+  - **Headers and limits:**
+    - no CSP;
+    - HSTS over plain http;
+    - streamed bodies not counted.
+  - **Configuration:** unsigned webhooks allowed in production.
+  - **Off-site backups:**
+    - a truncated backup accepted;
+    - a copy repeated every hour;
+    - copies never pruned.
+  - **Alerts and monitoring:**
+    - system alerts not throttled;
+    - an uptime ping while the worker is stuck;
+    - health 200 when down;
+    - no heartbeat per event.
+  - **Retention:**
+    - buyers erased;
+    - 1-month retention allowed;
+    - waiting webhooks deleted.
+  - **Sign-in:**
+    - a signed-out token still works;
+    - common passwords allowed.
+  - **Updates:**
+    - a rollback that keeps the new database;
+    - a restarting version counted as fine.
+  - **Parallel replies:**
+    - one customer's messages in parallel;
+    - replies waiting for the whole batch.
+- **Dashboard:** typecheck clean, **66 unit tests passed** (62 + 4). `npm audit` (shipped code): 0
+  vulnerabilities after react-router-dom 7.18.7. `pip-audit` on requirements.txt and
+  requirements.lock: none known.
+- **Browser tests:** **15 passed** (14 + the Week 11 flow, which fails on any CSP violation). They
+  were run **through Caddy 2.10.2 over HTTPS/HTTP2** with its local certificate, live-updates
+  socket included.
+  - Separately, a Chromium pass over every page with inline styles forbidden found no violations,
+    so the CSP has no `'unsafe-inline'` at all.
+  - At phone width (390 px) the System, Customer data and You pages have no sideways scrolling.
+- **Through Caddy (real binary, checksum verified):**
+  - HTTPS with HSTS, CSP and frame denial;
+  - http -> https 308;
+  - a forged `X-Forwarded-For: 203.0.113.99` was ignored: the sign-in attempt recorded the real
+    address.
+- **Installer:** `shellcheck` clean.
+  - A dry run on Ubuntu 24.04 wrote `deploy/.env` and `backend/.env` (APP_ENV=production, https
+    DASHBOARD_URL, three new random secrets, mode 600). On a second run it kept both.
+  - The generated settings start with warnings only, no errors.
+  - The production compose file is valid: only Caddy publishes ports (80, 443, 443/udp), and the
+    app only `expose`s 8000.
+- **Updates:** the rollback logic is tested with a scripted host (8 cases). The real thing (Docker,
+  Caddy, a good update, a broken update with a migration) runs in CI's new "deploy" job: this
+  sandbox cannot pull images from Docker Hub. The broken version was checked here too: its
+  migration runs and then the start-up fails with exit code 3, as the CI job expects.
+- **Load test** (`scripts/loadtest.py`, test model made to take **20 s** per reply, like an 8B model
+  on a CPU):
+
+  | Run | What | Dashboard | Customers |
+  |---|---|---|---|
+  | A | 10 salespeople working for 6 minutes (inbox refresh, open, reply, status, take over / hand back), admin giving out leads, ~3 customers a minute | 3,809 requests, **p95 at most 38 ms**, 0 errors | Salespeople took most chats over, so few assistant replies to time |
+  | B, before the fix | 10 customers at once, then 2 a minute | - | the replies waited for the **whole batch** before being sent (found here, D-065) |
+  | B, `WORKER_CONCURRENCY=1` | same | p95 19 ms | median **100 s**, slowest 181 s, 24% within 60 s |
+  | B, `WORKER_CONCURRENCY=4` | same | p95 18 ms | median **27 s**, slowest 61 s, **85% within 60 s**; 3 handed to a person on purpose (asked for a call) |
+
+  The model's speed decides how fast customers are answered. A GPU model (2-5 s) meets the
+  1-minute target at either setting. With a slow model, set `WORKER_CONCURRENCY` to what the model
+  server can run at once.
+- **Found and fixed while building:**
+  - an empty `API_DOCS=` in .env stopped the server starting (the installer copies the example
+    file); now a test loads the example file;
+  - the installer stopped early when the domain did not resolve yet;
+  - the Trivy action's tags are named `v0.33.1`, not `0.33.1` (now pinned to the commit);
+  - "Sign out everywhere" also matched the phone test's "Sign out" button.
+
+### Run it on Windows (the office PC, as today)
+
+**Back up first** (the database structure changes: migration 0011):
+```powershell
+docker compose exec app python -m scripts.backup now     # Docker
+python -m scripts.backup now                             # without Docker (backend folder, venv active)
+```
+
+**Option A - Docker Desktop**
+```powershell
+git checkout main
+git pull                                  # after merging the Week 11 PR (or: git checkout week-11)
+docker compose up -d --build
+docker compose logs app                   # [bootstrap] database is up to date; warnings list what is not set up
+```
+From now on, update with: `python deploy\update.py --compose docker-compose.yml --env-file ""`.
+
+**Option B - without Docker**
+```powershell
+cd backend
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt           # adds boto3 (off-site backups)
+python -m alembic upgrade head            # Running upgrade 0010 -> 0011, system_status and revoked_tokens
+python -m pytest                          # 559 passed
+cd ..\frontend
+npm ci
+npm test                                  # 66 passed
+npm run build
+cd ..\backend
+python -m uvicorn app.main:app --reload
+```
+Nothing new is required in `.env`. New, optional: `OFFSITE_BACKUP` and friends,
+`HEALTHCHECK_PING_URL`, `LOG_FILE`, `API_DOCS`, `MAX_REQUEST_MB` (backend/.env.example lists them).
+
+**Moving to a server** (when you are ready): docs/deployment.md, part A.
+
+### Try it
+
+1. **Settings -> System.** Each line is a check. "Before real customers use it" lists what is still
+   to set up; in test mode that is the Meta connection, the model, off-site backups, alerts and the
+   uptime monitor. Press **Check the AI model** to time Ollama.
+2. **Off-site copy to a folder** (2 minutes):
+   - Make a key: `python -m scripts.backup keygen`. Put the printed line in `backend/.env`, plus
+     `OFFSITE_BACKUP=folder` and `OFFSITE_BACKUP_DIR=C:\Users\<you>\Google Drive\lead-desk` (or
+     any folder).
+   - Restart, then run `python -m scripts.backup offsite`.
+   - The folder now has `backups\app-....db.enc` (unreadable without the key) and
+     `fingerprints\...json`.
+   - Then the drill: `python -m scripts.backup offsite-list` and
+     `python -m scripts.backup offsite-fetch <name>`, which should say "Downloaded, decrypted and
+     checked".
+3. **Settings -> Customer data.** Choose "After 24 months": the line below says how many customers
+   that would erase now. Nothing happens until you press Save, and then only at the next daily run.
+4. **You -> Lost a phone? -> Sign out everywhere.** You are signed out; sign in again. The Audit log
+   shows it.
+5. **Change password** to `password123`. It is refused as a common password.
+6. **Uptime monitor** (optional): make a free check at healthchecks.io (period 5 minutes, grace 10).
+   Put its ping URL in `HEALTHCHECK_PING_URL` and restart. Within 5 minutes it shows "up". Stop the
+   server, and after the grace period it emails you.
+
+### Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| The container keeps restarting; the log says "cannot start: ..." | A setting is unsafe for production (e.g. `META_VERIFY_SIGNATURES=false`, or `OFFSITE_BACKUP` without `BACKUP_ENCRYPTION_KEY`). Fix it in backend/.env |
+| "That password is one of the most common ones" | Choose another; a few unrelated words work well. Existing passwords keep working |
+| Signed out on every device | Someone pressed Sign out everywhere, or the password was changed or reset. Sign in again |
+| "Off-site copy: failing" on the System page | The text says why: the folder is missing (drive not connected), wrong key, or wrong bucket or credentials |
+| `/docs` answers 404 | Off in production; set `API_DOCS=true` if you need it |
+
+### Your actions this week
+- Decide where it will run (docs/deployment.md: cloud server or the office PC).
+- Make the backup key, set up an off-site target, and store the key in a password manager.
+- Decide how long to keep inactive customers (Settings -> Customer data).
+
+### Next
+**Week 12 - go-live readiness:** a checker for the Meta connection, the server and the model; the
+dashboard as an installable phone app with alerts; before/after comparison with the baseline;
+guides for salespeople and admins.

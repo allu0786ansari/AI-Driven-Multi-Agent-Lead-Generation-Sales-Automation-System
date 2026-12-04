@@ -1780,3 +1780,34 @@ Follow **[docs/go_live.md](go_live.md)**, starting with Meta's approvals.
 The build side is complete. Next is your go-live (docs/go_live.md) and a 2-week pilot; then the
 next phase in docs/limitations_and_next_phase.md (the model choice on your messages, several
 businesses, voice notes).
+
+---
+
+## After Week 12 - Setup_Command.md: install and test from the zip (2026-12-04) - branch `setup-guide`
+
+**What was added:**
+- `Setup_Command.md` in the repository root. It takes a new tester from a downloaded zip to a
+  working, tested installation, with every command in order:
+  - tools, the Python environment and the settings file;
+  - the database, a test account and the sample products;
+  - backend tests, then the dashboard's tests and build;
+  - start, demo customers, browser tests, a hands-on tour, and stop, restart or reset;
+  - the Docker and Ollama options, the macOS/Linux differences, and troubleshooting.
+- The README links to it.
+- `npm audit fix`: `ws` 8.22.0 -> 8.23.1. It is a test-only dependency, pulled in by jsdom, and had
+  a newly published advisory (GHSA-37g9-w4hg-h9qr). A fresh `npm ci` now reports 0
+  vulnerabilities. The dashboard's tests still give 69 passed.
+
+**How it was checked:** the guide was followed literally, twice, each time from a fresh zip in an
+empty folder.
+- **PowerShell 7 run:** the Windows commands as written. The only change was the folder path.
+  Notepad, which can't run on Linux, was replaced by the same three edits.
+- **bash run:** the macOS/Linux changes.
+
+Both runs gave 576 passed, 69 passed, the build, 8 demo customers, the air-fryer answer, 16 passed
+in the browser, and a working start from scratch.
+
+**Docker:** Docker Hub was blocked in the sandbox, so the image could not be built there.
+- Instead, its start command was run in production mode with the guide's Docker settings: the
+  account was created, the catalog loaded, and the demo gave 8 customers.
+- The image itself is built and run by CI's "docker" job.

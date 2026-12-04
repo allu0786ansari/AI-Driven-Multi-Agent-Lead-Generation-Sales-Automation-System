@@ -84,7 +84,10 @@ says `py -3.13`.
    `C:\lead-desk\lead_gen_agent\` (the zip that was sent to you) or
    `C:\lead-desk\AI-Driven-Multi-Agent-Lead-Generation-Sales-Automation-System-main\` (a zip
    downloaded from GitHub). Use whichever folder has `backend` and `frontend` in it.
-   **Below, `C:\lead-desk` means that folder.**
+
+   **Below, `C:\lead-desk` means that folder.** If yours is one level down, use its full path
+   instead: for example `cd C:\lead-desk\lead_gen_agent\backend` where the guide says
+   `cd C:\lead-desk\backend`. Or move the inner folder's contents up to `C:\lead-desk`.
 
 3. **Open PowerShell.** Start menu → type **PowerShell** → open **Windows PowerShell** (a normal
    window; you don't need "Run as administrator"). Then go to the project folder:
@@ -265,14 +268,16 @@ It sends 14 simulated messages, signed exactly as Meta signs them: WhatsApp mess
 comments and DMs, a Facebook comment, a Messenger chat, an ad lead form and a spam comment. Each line
 ends with `-> 200 {"stored":1,"duplicates":0,"skipped":0}`.
 
-Wait about 5 seconds and refresh the browser. **8 customers** appear on the Leads page:
+Wait about 5 seconds and refresh the browser. The Leads page opens on **Needs you**: 4 customers
+waiting for a person (Rahul Sharma, Lakshmi R, Arjun Mehta, meena.cooks). Click the **All** tab to
+see all **8**:
 - Arjun Mehta
 - Vikram Nair
 - Lakshmi R
 - Rahul Sharma
 - meena.cooks
 - Form Lead 0111
-- two people who wrote without a name
+- an Instagram customer and a Messenger customer who wrote without a name
 
 The spam comment is filtered out.
 
@@ -302,10 +307,13 @@ npm run e2e
   computer.
 - `npm run e2e` takes about 1-2 minutes. It ends with **`16 passed`**.
 
-The tests add a few things of their own, which you will see in step 10:
-- a salesperson called "Ravi E2E";
-- a test product;
-- a few messages.
+The tests leave changes you will see in step 10:
+- Vikram Nair's personal data is erased (the "erase on request" test);
+- meena.cooks is marked as bought;
+- a salesperson "Ravi E2E" and a test product are added.
+
+To try step 10 on untouched data, [start from scratch](#11-stop-start-again-start-from-scratch)
+first and load the demo again (step 8).
 
 ---
 
@@ -317,14 +325,14 @@ The server runs in the first window. The second window is the customer.
    - the conversation (he came from a Click-to-WhatsApp ad, asked about a product, gave his
      details and agreed to offers);
    - the assistant's replies;
-   - the lead score and why;
+   - his score, **88 Hot**, with the reasons (+20 wants the product, +15 buying this month ...);
    - a box to answer him yourself.
 
 2. **Be a customer.** In the second window:
    ```powershell
    python -m scripts.simulate whatsapp --text "What is the price of the air fryer?"
    ```
-   Within a few seconds, **Test Customer** appears at the top of Leads. Open it. The assistant has
+   Within a few seconds, **Test Customer** appears at the top of the **All** tab. Open it. The assistant has
    answered:
    ```
    Here are the options that match:
@@ -334,14 +342,17 @@ The server runs in the first window. The second window is the customer.
    ```
 
 3. **Answer as the salesperson.** On that lead, type a message in the box at the bottom and press
-   **Send**. In test mode it is recorded, not sent; it shows in the conversation.
+   **Send**.
+   - Sending pauses the assistant for this customer.
+   - In test mode the message is recorded, not sent; it shows in the conversation.
 
 4. **More customers.** `python -m scripts.simulate --list` lists every scenario. For example:
    - `python -m scripts.simulate wa-hot`: a customer ready to buy, which raises an alert;
    - `python -m scripts.simulate ig-comment`: an Instagram comment, answered by DM;
    - `python -m scripts.simulate stop`: a customer who writes STOP and is never messaged again.
 
-5. **Alerts.** Hot leads and problems are listed here (the bell badge counts the unread ones).
+5. **Alerts.** Hot leads, customers who need a person, and problems (the number next to Alerts
+   counts the unread ones). After `wa-hot` there is a "🔥 Hot lead" alert.
 
 6. **Products.** The 8 sample products. Try **Import** with your own CSV, or edit a price.
 
@@ -444,13 +455,16 @@ setting stops it from starting. The automatic tests (steps 5, 6 and 9) are not p
    docker compose up -d --build
    docker compose logs app
    ```
-   The log shows these lines (with others between them):
+   Among the lines (the `[bootstrap] warning: ...` ones are normal in test mode):
    ```
    [bootstrap] database is up to date
-   [bootstrap] created owner@store.test ...
-   [bootstrap] catalog: 8 products ...
-   Uvicorn running on http://0.0.0.0:8000
+   [bootstrap] created the first account (admin): owner@store.test
+   [bootstrap] loaded the catalog from /app/backend/data/catalog.sample.json: ...
+   [bootstrap] starting the server on port 8000
+   INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
    ```
+   If the log says `cannot start: ...`, fix that line in `backend\.env` and run
+   `docker compose up -d` again.
 
 5. Load the demo customers and open the dashboard:
    ```powershell
@@ -519,7 +533,7 @@ Paths such as `C:\lead-desk\backend` become `~/lead-desk/backend` (or wherever y
 | `[Errno 10048]` or `address already in use` | Something else uses port 8000: another server window, or Docker. Close it, or run `python -m uvicorn app.main:app --port 8001` and open http://127.0.0.1:8001 (add `--url http://127.0.0.1:8001` to the simulate commands) |
 | `Cannot reach http://127.0.0.1:8000. Is the server running` | Start the server (step 7) and keep its window open |
 | simulate prints `-> 401` or `-> 403` | `META_APP_SECRET` in `.env` changed after the server started. Restart the server |
-| Leads page stays empty after `simulate demo` | Wait 5 seconds and refresh. The server window shows any error |
+| Leads page stays empty after `simulate demo` | Click the **All** tab. Wait 5 seconds and refresh. The server window shows any error |
 | "Incorrect email or password" | Check the email and password from the table at the top. After 5 wrong tries the account is locked for 15 minutes |
 | Browser tests fail at sign-in | The tests expect `owner@store.test` / `sandbox-pass-123` and `META_APP_SECRET=sandbox-secret`. Start from scratch (step 11), load the demo (step 8), and run them again |
 | `npx playwright install` cannot download | A firewall or proxy blocks it. Skip step 9; the other steps don't need it |
@@ -534,15 +548,25 @@ On 4 December 2026, this file was followed command by command, in order, on a cl
 - in **PowerShell 7** (with the Windows commands as written), and again in **bash** with the
   [macOS and Linux](#macos-and-linux) changes.
 
-The Docker option was run there too, with Docker Engine.
-
-**Results:**
+**Results, in both runs:**
 - all 12 database versions applied;
 - the account and the 8 products created;
 - `576 passed` (backend), `69 passed` (dashboard), and the build OK;
 - the server started, and the demo loaded 8 customers;
 - the air-fryer question was answered as shown in step 10;
-- `16 passed` (browser tests).
+- `16 passed` (browser tests);
+- start from scratch worked.
+
+In the PowerShell run, the hands-on checks in step 10 matched too: Arjun Mehta at 88 Hot, the
+`wa-hot` alert, and the audit line "Intact".
+
+The Docker option was checked as far as that machine allowed. Docker Hub was blocked there, so the
+image could not be built. Two checks cover it instead:
+- The container's own start command (`python -m scripts.bootstrap serve`) was run in production
+  mode with the `backend\.env` from the Docker steps (secret made by the PowerShell line). It
+  created the account and loaded the 8 products, and the demo loaded 8 customers.
+- Building the image and running it is tested on every change by the project's GitHub checks (the
+  "docker" job).
 
 **What could not be run on Linux:**
 - the Windows installers;

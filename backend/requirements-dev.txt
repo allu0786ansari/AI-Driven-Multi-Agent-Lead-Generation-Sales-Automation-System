@@ -7,4 +7,4 @@ httpx2>=2.13,<3.0
 # Week 11: a stand-in S3 for the off-site backup tests
 moto[s3]>=5.1,<6.0
 # Week 12: the reference Web Push decryption, to check our notifications decrypt
-http-ece>=1.2,<2.0
+http-ece>=1.2.1,<2.0

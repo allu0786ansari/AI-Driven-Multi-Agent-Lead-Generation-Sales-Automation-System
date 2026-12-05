@@ -2020,7 +2020,7 @@ D-076 to D-084.
 
 ### Test results (sandbox)
 
-- **Backend:** `pytest` **682 passed** (631 before Week 14; 46 in `test_week14.py` and 5 more
+- **Backend:** `pytest` **683 passed** (631 before Week 14; 47 in `test_week14.py` and 5 more
   rollback tests in `test_deploy_update.py`). `ruff` clean. Migration
   0014 checked against the models (`alembic check`), and downgrade then upgrade works.
 - **Dashboard:** typecheck clean, **102 unit tests passed** (90 + 12 in `week14.test.tsx`).
@@ -2037,7 +2037,10 @@ D-076 to D-084.
   - an admin now starts on Overview, so the browser tests' sign-in step goes to the leads after
     it;
   - the chart slots were aligned to round times;
-  - `Python-urllib` and other script clients are named "A script or app".
+  - `Python-urllib` and other script clients are named "A script or app";
+  - the first Windows CI run showed long Windows paths pushing a stack trace past the
+    8,000-character cap, so its start was cut. Long traces now keep their first quarter and their
+    end.
 
 ### Run it (Windows, PowerShell)
 
@@ -2048,7 +2051,7 @@ cd C:\lead-desk\backend
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements-dev.lock
 python -m alembic upgrade head          # ... 0013 -> 0014, user_sessions, error_groups ...
-python -m pytest                        # 682 passed
+python -m pytest                        # 683 passed
 cd ..\frontend
 npm ci
 npm test                                # 102 passed

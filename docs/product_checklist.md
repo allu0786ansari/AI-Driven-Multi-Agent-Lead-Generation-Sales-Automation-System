@@ -175,7 +175,7 @@ Decisions are in [DECISIONS.md](DECISIONS.md) (D-076 to D-084 for Week 14).
 ### 11. Automated integration and E2E tests
 
 - **What there is:**
-  - **backend: 682 tests**, including real migrations, webhooks signed like Meta's, the worker
+  - **backend: 683 tests**, including real migrations, webhooks signed like Meta's, the worker
     end to end, and drills;
   - **dashboard: 102**;
   - **browser: 28**, through the real server and the production container, including 8 screen
@@ -237,6 +237,6 @@ Decisions are in [DECISIONS.md](DECISIONS.md) (D-076 to D-084 for Week 14).
 
 | Suite | Tests |
 |---|---|
-| Backend (pytest) | 682 |
+| Backend (pytest) | 683 |
 | Dashboard (Vitest) | 102 |
 | Browser (Playwright) | 28 |

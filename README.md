@@ -13,7 +13,7 @@ and handed to the right salesperson, with a full audit trail.**
 ![Platforms](https://img.shields.io/badge/tested%20on-Windows%20%7C%20Linux-555)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.143-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
-![Tests](https://img.shields.io/badge/tests-682%20%2B%20102%20%2B%2028%20e2e-2e7d32)
+![Tests](https://img.shields.io/badge/tests-683%20%2B%20102%20%2B%2028%20e2e-2e7d32)
 ![Security](https://img.shields.io/badge/OWASP%20ASVS%205.0-Level%201-5b2c83)
 
 [Quick start](#9-getting-started) · [Screenshots](#6-screenshots) · [Architecture](#4-system-architecture) ·
@@ -83,7 +83,7 @@ Two design principles run through the system:
   0 errors).
 - **Held-out evaluation:** with no language model at all, product answers were correct in 92.9% of
   cases and no reply contained a wrong price.
-- **Tests:** the system ships with 812 automated tests, including every page at 8 screen sizes and
+- **Tests:** the system ships with 813 automated tests, including every page at 8 screen sizes and
   a WCAG 2.2 AA accessibility audit, and is reviewed against OWASP ASVS 5.0 Level 1.
 - **Accounts:** invitations by email, forgot password with an emailed one-time code, and password
   rules from NIST SP 800-63B-4; all 18 baseline release requirements are mapped in
@@ -470,7 +470,7 @@ It reports the estimate per lead, per qualified lead and per sale. In the demo, 
 
 | Check | Result |
 |---|---|
-| Backend tests (pytest): Linux on Python 3.11, 3.13 and 3.14; Windows on 3.13, 3.14 and 3.15 | **682 passed** |
+| Backend tests (pytest): Linux on Python 3.11, 3.13 and 3.14; Windows on 3.13, 3.14 and 3.15 | **683 passed** |
 | Dashboard unit tests (Vitest) | **102 passed** |
 | End-to-end browser tests (Playwright, through the production container) | **28 passed**, including every page at 8 screen sizes (320-1920 px) and axe-core WCAG 2.2 AA with 0 violations |
 | Deliberate rule-breaking (mutations) to prove the tests catch it | every one caught (20 in Week 9, 17 in Week 10, 16 in Week 12, 12 in Week 13) |
@@ -608,7 +608,7 @@ pilot).
 │   ├── alembic/             14 migrations
 │   ├── scripts/             simulate, evaluate, load test, backup, go-live, create_user ...
 │   ├── data/                sample catalog, evaluation sets
-│   └── tests/               682 tests
+│   └── tests/               683 tests
 ├── frontend/                React dashboard (src/), Vitest unit tests, Playwright e2e/
 ├── deploy/                  Caddyfile, production compose, install.sh, update.py, cd_deploy.sh, smoke.py
 ├── docs/                    proposal, spec, architecture, decisions, run log, guides, screenshots

@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     Boolean,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -70,6 +71,14 @@ class User(Base):
     referral_code: Mapped[str | None] = mapped_column(String(16), unique=True)
     # Most open leads an admin may give this person; None = the business default.
     max_open_leads: Mapped[int | None] = mapped_column(Integer)
+    # Week 14 (D-076): the person's own profile. Phone and job title are shown to admins on
+    # the Team page; theme follows the person to every device (system, light, dark).
+    phone: Mapped[str | None] = mapped_column(String(20))
+    job_title: Mapped[str | None] = mapped_column(String(80))
+    theme: Mapped[str] = mapped_column(String(8), default="system")
+    # Week 14 (D-077): set when the account was deleted. Name and email are replaced and the
+    # row stays, so the leads, credits and audit entries it is part of still add up.
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
     business: Mapped[Business] = relationship(lazy="joined")
 
@@ -644,3 +653,94 @@ class RateLimitHit(Base):
     hit_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     key: Mapped[str] = mapped_column(String(320))
     at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class UserSession(Base):
+    """One signed-in device (Week 14, D-078). The token's "jti" is the session ID.
+
+    A session works while it has not ended, has not expired, and was issued under the
+    person's current token_version (a password change or "sign out everywhere" ends all of
+    them at once). last_seen_at is refreshed at most once a minute.
+    """
+
+    __tablename__ = "user_sessions"
+    __table_args__ = (Index(None, "user_id", "ended_at"),)
+
+    session_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"))
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.business_id"))
+    token_version: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    ip: Mapped[str | None] = mapped_column(String(64))
+    user_agent: Mapped[str | None] = mapped_column(String(300))
+    ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    ended_reason: Mapped[str | None] = mapped_column(String(32))
+
+
+class ErrorGroup(Base):
+    """One kind of error, however often it happens (Week 14, D-079).
+
+    Errors from the server, the background worker and people's browsers with the same
+    fingerprint (type + where it happened) are counted here. Status open, resolved or
+    ignored; a resolved error that happens again is reopened ("regression").
+    """
+
+    __tablename__ = "error_groups"
+    __table_args__ = (Index(None, "status", "last_seen_at"),)
+
+    group_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
+    source: Mapped[str] = mapped_column(String(16))  # server, worker, browser
+    kind: Mapped[str] = mapped_column(String(120))  # exception type or "Error"
+    message: Mapped[str] = mapped_column(String(500))
+    location: Mapped[str] = mapped_column(String(300), default="")
+    status: Mapped[str] = mapped_column(String(16), default="open")  # open, resolved, ignored
+    count: Mapped[int] = mapped_column(Integer, default=0)
+    users: Mapped[list[str]] = mapped_column(JSON, default=list)  # up to 100 distinct user IDs
+    first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    first_release: Mapped[str] = mapped_column(String(40), default="")
+    last_release: Mapped[str] = mapped_column(String(40), default="")
+    resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    resolved_by: Mapped[str | None] = mapped_column(String(255))
+    regressed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class ErrorEvent(Base):
+    """One occurrence of an error group (the newest 50 per group are kept, 30 days)."""
+
+    __tablename__ = "error_events"
+
+    event_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    group_id: Mapped[str] = mapped_column(ForeignKey("error_groups.group_id", ondelete="CASCADE"), index=True)
+    at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+    trace_id: Mapped[str] = mapped_column(String(32), default="")
+    user_id: Mapped[str | None] = mapped_column(String(36))
+    release: Mapped[str] = mapped_column(String(40), default="")
+    where: Mapped[str] = mapped_column(String(300), default="")  # route, job or page
+    device: Mapped[str] = mapped_column(String(120), default="")  # browser errors
+    detail: Mapped[str] = mapped_column(Text, default="")  # stack trace, personal data masked
+
+
+class PerfBucket(Base):
+    """Timings for one thing in one time bucket (Week 14, D-080).
+
+    kind: http ("GET /api/leads/{lead_id}"), job (a worker step), model (an AI call),
+    vital (a page-load measure from browsers: LCP, INP, CLS, FCP, TTFB). Minute buckets
+    (span 60) are kept 2 days, then rolled up into hours (span 3600), kept 30 days.
+    `buckets` counts values per upper bound in HISTOGRAM_BOUNDS (app/ops/perf.py).
+    """
+
+    __tablename__ = "perf_buckets"
+
+    start: Mapped[datetime] = mapped_column(UTCDateTime, primary_key=True)
+    span: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)
+    name: Mapped[str] = mapped_column(String(160), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, default=0)
+    errors: Mapped[int] = mapped_column(Integer, default=0)
+    total: Mapped[float] = mapped_column(Float, default=0.0)
+    maximum: Mapped[float] = mapped_column(Float, default=0.0)
+    buckets: Mapped[list[int]] = mapped_column(JSON, default=list)

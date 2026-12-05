@@ -20,7 +20,8 @@ export function Login() {
   const state = (location.state ?? {}) as LoginState;
   // Week 13: why we are here - a session that ended, a password just set, a bookmarked page.
   const [ended] = useState(() => takeEndedSession());
-  const returnTo = useMemo(() => safeReturnPath(state.from ?? ended) ?? "/leads", [state.from, ended]);
+  // Week 14: "/" sends admins to the Overview and salespeople to their leads.
+  const returnTo = useMemo(() => safeReturnPath(state.from ?? ended) ?? "/", [state.from, ended]);
   const [email, setEmail] = useState(state.email ?? params.get("email") ?? "");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<unknown>(null);

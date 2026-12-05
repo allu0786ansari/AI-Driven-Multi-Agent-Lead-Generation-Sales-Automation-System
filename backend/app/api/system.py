@@ -56,6 +56,7 @@ async def health(
         "status": report.status,
         "version": __version__,
         "env": settings.app_env,
+        "commit": settings.git_commit[:12],
         "database": "ok" if db_check and db_check.status == "ok" else "error",
         "worker": worker_check.status if worker_check else "unknown",
         "llm_provider": settings.llm_provider,

@@ -309,9 +309,10 @@ describe("Running it (Week 11)", () => {
       "GET /api/auth/me": person("salesperson"),
       "GET /api/me/alerts": { email_on: true, telegram_chat_id: "", kinds: [], email: "ravi@shop.in", mode: "log", channels: [] },
       "POST /api/auth/logout-everywhere": {},
+      "GET /api/auth/sessions": [],
     });
     wrap(<Account />);
-    await user.click(await screen.findByRole("button", { name: "Sign out everywhere" }));
+    await user.click(await screen.findByRole("button", { name: "Sign out everywhere, this one too" }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/auth/logout-everywhere")).toBe(true));
   });
 

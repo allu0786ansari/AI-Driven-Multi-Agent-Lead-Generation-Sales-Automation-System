@@ -26,8 +26,12 @@ OLD, NEW = "a" * 40, "b" * 40
 class FakeHost:
     """Answers git and docker commands like a server would; records what was run."""
 
-    def __init__(self, health: list[str], build_ok: bool = True, dirty: bool = False) -> None:
+    def __init__(
+        self, health: list[str], build_ok: bool = True, dirty: bool = False, downgrade_ok: bool = True
+    ) -> None:
         self.calls: list[str] = []
+        self.schema = "0013"
+        self.downgrade_ok = downgrade_ok
         self.health: Iterator[str] = iter(health)
         self.build_ok = build_ok
         self.dirty = dirty
@@ -49,6 +53,13 @@ class FakeHost:
             return f"{NEW[:7]} Week 12"
         if "config" in args:
             return json.dumps({"services": {"app": {"image": "leadgen-agent:prod"}}})
+        if "scripts.schema" in args:
+            if "downgrade" in args:
+                if not self.downgrade_ok:
+                    raise update.UpdateError("`downgrade` failed")
+                self.schema = args[-1]
+                return f"Schema 0014 -> {self.schema}"
+            return self.schema
         if "scripts.backup" in args and "now" in args:
             return "Backed up to /data/backups/app-20261205-101500.db (400 KB)"
         if "build" in args and not self.build_ok:
@@ -60,9 +71,18 @@ class FakeHost:
         return ""
 
 
+@pytest.fixture(autouse=True)
+def _history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Never write the real deploy/.deploy-history.json."""
+    path = tmp_path / "history.json"
+    monkeypatch.setattr(update, "HISTORY", path)
+    monkeypatch.setattr(update.Updater, "history_file", path)
+    return path
+
+
 def _updater(host: FakeHost) -> update.Updater:
     said: list[str] = []
-    u = update.Updater(host, timeout=60, sleep=lambda _s: None, say=said.append)
+    u = update.Updater(host, timeout=60, sleep=lambda _s: None, say=said.append, history_file=update.HISTORY)
     u.said = said  # type: ignore[attr-defined]
     return u
 
@@ -79,9 +99,11 @@ def test_a_good_update_backs_up_first_and_keeps_the_new_version() -> None:
     assert (
         _index(calls, "scripts.backup now")
         < _index(calls, f"git checkout --quiet {NEW}")
-        < _index(calls, "build app")
+        < _index(calls, "build --build-arg")
     )
-    assert _index(calls, "build app") < _index(calls, "up -d --no-deps app")  # built while the old one runs
+    assert _index(calls, "build --build-arg") < _index(
+        calls, "up -d --no-deps app"
+    )  # built while the old one runs
     assert "docker image tag leadgen-agent:prod leadgen-agent:rollback" in calls
     assert not any("restore" in c for c in calls) and host.head == NEW
     assert "5/5 Updated to bbbbbbbb. The pre-update backup is app-20261205-101500.db." in u.said  # type: ignore[attr-defined]
@@ -137,7 +159,7 @@ def test_office_pc_compose_file_without_env_file() -> None:
     )
     assert u.update("origin/main") == 0
     assert all("--env-file" not in c for c in host.calls)
-    assert "docker compose -f docker-compose.yml build app" in host.calls
+    assert f"docker compose -f docker-compose.yml build --build-arg GIT_COMMIT={NEW} app" in host.calls
 
 
 def test_dry_run_only_looks(capsys: pytest.CaptureFixture[str]) -> None:
@@ -147,3 +169,67 @@ def test_dry_run_only_looks(capsys: pytest.CaptureFixture[str]) -> None:
     assert update._read_only(("git", "rev-parse", "HEAD"))
     assert update._read_only(("docker", "compose", "-f", "x.yml", "ps", "-q", "app"))
     assert not update._read_only(("git", "checkout", "abc"))
+
+
+# ------------------------------------------------------------------ Week 14: manual rollback (D-083)
+
+
+def _updated(health_after: list[str], **kw: object) -> tuple[FakeHost, update.Updater]:
+    """A host that was updated OLD -> NEW (schema 0013 -> 0014) by update.py."""
+    host = FakeHost(["running healthy 0", *health_after], **kw)  # type: ignore[arg-type]
+    u = _updater(host)
+    assert u.update("origin/main") == 0
+    host.schema = "0014"
+    host.calls.clear()
+    return host, u
+
+
+def test_an_update_is_recorded_with_its_commit_and_schema() -> None:
+    host, u = _updated([])
+    [entry] = u.history()
+    assert entry["kind"] == "update" and entry["from_commit"] == OLD and entry["to_commit"] == NEW
+    assert entry["schema_from"] == "0013" and entry["backup"] == "app-20261205-101500.db"
+
+
+def test_rollback_steps_the_schema_back_with_the_newer_code_then_starts_the_older_version() -> None:
+    host, u = _updated(["running healthy 0"])
+    assert u.rollback() == 0
+    calls = host.calls
+    backup = _index(calls, "scripts.backup now")
+    build = _index(calls, f"build --build-arg GIT_COMMIT={OLD} app")
+    stop = _index(calls, "stop app")
+    downgrade = _index(calls, "scripts.schema downgrade 0013")
+    up = _index(calls, "up -d --no-deps --force-recreate app")
+    assert backup < build < stop < downgrade < up  # built while the newer one still serves
+    # the downgrade runs with the NEWER image (only it knows its own migrations)
+    assert _index(calls, "docker image tag leadgen-agent:undo-rollback leadgen-agent:prod") < downgrade
+    assert downgrade < _index(calls, "docker image tag leadgen-agent:previous leadgen-agent:prod") < up
+    assert not any("restore" in c for c in calls)  # data since the update is kept
+    assert host.head == OLD and host.schema == "0013"
+    assert u.history()[-1]["kind"] == "rollback" and u.last_update() is None
+    assert u.rollback() == 1  # nothing left to roll back
+
+
+def test_a_failed_rollback_puts_the_newer_version_and_its_database_back() -> None:
+    host, u = _updated(["running unhealthy 0", "running healthy 0"])
+    assert u.rollback() == 2
+    calls = host.calls
+    restore = _index(calls, "scripts.backup restore app-20261205-101500.db --yes")
+    assert _index(calls, f"git checkout --quiet {NEW}") < restore
+    assert host.head == NEW
+    assert u.last_update() is not None  # still there to try again
+
+
+def test_a_failed_downgrade_also_puts_everything_back() -> None:
+    host, u = _updated(["running healthy 0"], downgrade_ok=False)
+    assert u.rollback() == 2
+    assert host.head == NEW and any("scripts.backup restore" in c for c in host.calls)
+
+
+def test_rollback_refuses_when_another_version_is_running() -> None:
+    host, u = _updated([])
+    host.head = "c" * 40
+    assert u.rollback() == 1 and not any("backup" in c for c in host.calls)
+    host.calls.clear()
+    host.health = iter(["running healthy 0"])
+    assert u.rollback(force=True) == 0

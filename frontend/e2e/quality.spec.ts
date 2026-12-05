@@ -24,7 +24,7 @@ export const SIZES = [
 
 const SETTINGS = [
   "business", "scoring", "leads", "follow-ups", "replies", "templates", "prices", "alerts", "links",
-  "customer-data", "privacy", "before", "go-live", "system",
+  "customer-data", "privacy", "before", "go-live", "system", "errors", "performance", "export",
 ]; // prettier-ignore
 
 let token = "";
@@ -44,7 +44,7 @@ test.beforeAll(async ({ request }) => {
 
 function signedInPages(): string[] {
   return [
-    "/leads", ...(leadId ? [`/leads/${leadId}`] : []), "/alerts", "/analytics", "/performance",
+    "/overview", "/leads", ...(leadId ? [`/leads/${leadId}`] : []), "/alerts", "/analytics", "/performance",
     `/performance/${userId}`, "/products", "/team", "/audit", "/activity", "/account",
     ...SETTINGS.map((s) => `/settings/${s}`), "/no-such-page",
   ]; // prettier-ignore

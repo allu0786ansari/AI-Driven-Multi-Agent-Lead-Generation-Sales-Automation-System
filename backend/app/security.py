@@ -62,9 +62,11 @@ HSTS = "max-age=31536000"
 DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
 
 
-def headers_for(path: str, scheme: str, status: int) -> dict[str, str]:
+def headers_for(path: str, scheme: str, status: int, staging: bool = False) -> dict[str, str]:
     """The security and caching headers for one response."""
     out = dict(BASE_HEADERS)
+    if staging:  # Week 14 (D-082): a staging copy must never show up in search results
+        out["X-Robots-Tag"] = "noindex, nofollow"
     if not path.startswith(DOCS_PATHS):
         out["Content-Security-Policy"] = CSP
     if scheme == "https":
@@ -81,9 +83,10 @@ def headers_for(path: str, scheme: str, status: int) -> dict[str, str]:
 class SecurityMiddleware:
     """Pure ASGI (no BaseHTTPMiddleware): adds headers, and limits request bodies as they stream in."""
 
-    def __init__(self, app: ASGIApp, max_body_bytes: int) -> None:
+    def __init__(self, app: ASGIApp, max_body_bytes: int, staging: bool = False) -> None:
         self.app = app
         self.max_body_bytes = max_body_bytes
+        self.staging = staging
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -120,7 +123,7 @@ class SecurityMiddleware:
                 started = True
                 headers = list(message.get("headers", []))
                 present = {k.lower() for k, _ in headers}
-                for name, value in headers_for(path, scheme, message["status"]).items():
+                for name, value in headers_for(path, scheme, message["status"], self.staging).items():
                     key = name.lower().encode()
                     if key not in present:
                         headers.append((key, value.encode()))

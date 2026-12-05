@@ -9,7 +9,11 @@
 #               loads the demo conversations and runs the browser tests against the container
 #   security  - known vulnerabilities in the Python and dashboard dependencies, and in the image
 #   deploy    - the production stack (deploy/docker-compose.prod.yml: Caddy + HTTPS), a real
-#               update with deploy/update.py, and a broken update that must roll back (Week 11)
+#               update with deploy/update.py, and a broken update that must roll back (Week 11);
+#               Week 14: a deployment over SSH exactly as CD does it (deploy/cd_deploy.sh + smoke
+#               test), a manual rollback that steps the database schema back and keeps the data,
+#               and the anonymised staging copy made from a production backup
+#   dependency-review - pull requests may not add a dependency with a known high vulnerability
 name: CI
 
 on:
@@ -367,6 +371,85 @@ jobs:
           test "$tables" = "[]"
           token=$(curl -sk -X POST https://localhost/api/auth/login -d 'username=owner@store.test&password=sandbox-pass-123' | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
           curl -fsk "https://localhost/api/products?q=marker" -H "Authorization: Bearer $token" | grep -q CI-MARKER
+      - name: CD - a deployment over SSH, as .github/workflows/cd.yml does it (Week 14)
+        run: |
+          # This runner plays the server: sshd on localhost, a deploy key, the repo where it is.
+          sudo apt-get install -y -q openssh-server >/dev/null
+          sudo systemctl start ssh || sudo service ssh start
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/cd_key
+          cat ~/.ssh/cd_key.pub >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
+          ssh-keyscan -H localhost >> ~/.ssh/known_hosts 2>/dev/null
+          # A newer version with a schema change of its own (it must be undone by --rollback).
+          good=$(git rev-parse HEAD)
+          git checkout -q -b ci-schema
+          cat > backend/alembic/versions/9998_ci_schema.py <<'PY'
+          """ci: a newer version with its own table"""
+          import sqlalchemy as sa
+          from alembic import op
+          import glob, os
+          revision = "9998"
+          down_revision = sorted(os.path.basename(p)[:4] for p in glob.glob(os.path.join(os.path.dirname(__file__), "0*.py")))[-1]
+          branch_labels = None
+          depends_on = None
+          def upgrade():
+              op.create_table("ci_newer", sa.Column("id", sa.Integer, primary_key=True))
+          def downgrade():
+              op.drop_table("ci_newer")
+          PY
+          git add -A backend && git commit -q -m "ci: a newer version with a schema change"
+          newer=$(git rev-parse HEAD)
+          git checkout -q "$good"
+          DEPLOY_HOST=localhost DEPLOY_USER="$(whoami)" DEPLOY_DIR="$PWD" DEPLOY_REF="$newer" \
+            DEPLOY_URL=https://localhost DEPLOY_FETCH=0 SMOKE_INSECURE=1 SSH_KEY_FILE=~/.ssh/cd_key \
+            SMOKE_EMAIL=owner@store.test SMOKE_PASSWORD=sandbox-pass-123 bash deploy/cd_deploy.sh
+          test "$(git rev-parse HEAD)" = "$newer"
+          curl -fsk https://localhost/api/health | grep -q "\"commit\":\"${newer:0:12}\""
+          test "$($COMPOSE exec -T app python -m scripts.schema)" = 9998
+          echo "good=$good" >> "$GITHUB_ENV"
+      - name: Manual rollback steps the schema back and keeps what was written since (Week 14)
+        run: |
+          token=$(curl -sk -X POST https://localhost/api/auth/login -d 'username=owner@store.test&password=sandbox-pass-123' | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+          curl -fsk -X POST https://localhost/api/products -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+            -d '{"sku":"CI-AFTER","name":"Written after the update","category":"Kettles","price":"499","currency":"INR","stock_status":"in_stock","description":"after"}'
+          python3 deploy/update.py --history
+          python3 deploy/update.py --rollback --timeout 240
+          test "$(git rev-parse HEAD)" = "$good"
+          test "$($COMPOSE exec -T app python -m scripts.schema)" != 9998
+          tables=$($COMPOSE exec -T app python -c "import sqlite3; print([r[0] for r in sqlite3.connect('/data/app.db').execute(\"select name from sqlite_master where name='ci_newer'\")])")
+          test "$tables" = "[]"
+          python3 deploy/smoke.py https://localhost --insecure --commit "$good"
+          token=$(curl -sk -X POST https://localhost/api/auth/login -d 'username=owner@store.test&password=sandbox-pass-123' | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+          curl -fsk "https://localhost/api/products?q=after" -H "Authorization: Bearer $token" | grep -q CI-AFTER
+          python3 deploy/update.py --history
+      - name: Staging copy from a production backup, anonymised (Week 14)
+        run: |
+          name=$($COMPOSE exec -T app python -m scripts.backup now | sed -n 's/.*Backed up to \([^ ]*\).*/\1/p')
+          echo "production backup: $name"
+          # In a one-off container that believes it is staging (the refresh refuses on production).
+          $COMPOSE run --rm --no-deps -e APP_ENV=staging -e META_API_MODE=fake app \
+            python -m scripts.staging_refresh "$name" --password 'staging-only-passphrase-2026'
+          copy=$($COMPOSE exec -T app sh -c 'ls -t /data/backups/staging-refresh-*.db | head -1')
+          $COMPOSE exec -T app python - "$copy" <<'PY'
+          import sqlite3, sys
+          con = sqlite3.connect(sys.argv[1])
+          names = [r[0] for r in con.execute("select name from leads where name is not null")]
+          assert names and all(n.startswith("Customer ") for n in names), names[:3]
+          assert con.execute("select count(*) from audit_log").fetchone()[0] == 0
+          assert con.execute("select count(*) from inbound_events").fetchone()[0] == 0
+          texts = [r[0] for r in con.execute("select text from messages where text != ''")]
+          assert all(t.startswith("[") for t in texts), texts[:3]
+          print(f"anonymised: {len(names)} customers, {len(texts)} messages")
+          PY
       - name: Logs
         if: always()
         run: $COMPOSE logs --tail 150
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high

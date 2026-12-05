@@ -43,7 +43,18 @@ const PAD = { top: 12, right: 8, bottom: 22, left: 34 };
  * Single-series column chart: thin columns (<= 24px) with 4px rounded tops, one baseline,
  * hairline grid, tooltip on hover and keyboard focus (arrow keys), and a table view.
  */
-export function ColumnChart({ data, title, unit }: { data: Column[]; title: string; unit: string }) {
+export function ColumnChart({
+  data,
+  title,
+  unit,
+  slots = "days",
+}: {
+  data: Column[];
+  title: string;
+  unit: string;
+  /** What one column is, for screen readers ("days", "hours"). */
+  slots?: string;
+}) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [active, setActive] = useState<number | null>(null);
   useEffect(() => setActive(null), [data]);
@@ -80,7 +91,7 @@ export function ColumnChart({ data, title, unit }: { data: Column[]; title: stri
         className="relative outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
         tabIndex={0}
         role="img"
-        aria-label={`${title}. ${data.length} days, ${compact(total)} ${unit} in total. Use the arrow keys, Home and End to read each day.`}
+        aria-label={`${title}. ${data.length} ${slots}, ${compact(total)} ${unit} in total. Use the arrow keys, Home and End to read each one.`}
         onKeyDown={onKey}
         onBlur={() => setActive(null)}
         onPointerLeave={() => setActive(null)}

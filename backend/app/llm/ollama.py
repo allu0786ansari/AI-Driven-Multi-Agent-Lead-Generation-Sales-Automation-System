@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 
 from app.llm.base import ChatMessage, LLMError, LLMResponse
+from app.ops.perf import RECORDER
 
 
 class OllamaClient:
@@ -41,11 +42,14 @@ class OllamaClient:
             body["format"] = json_schema
 
         started = time.perf_counter()
+        name = f"ollama:{self.model}"
         try:
             resp = self._http.post("/api/chat", json=body)
         except httpx.HTTPError as exc:
+            RECORDER.observe("model", name, (time.perf_counter() - started) * 1000, error=True)
             raise LLMError(f"Ollama not reachable at {self._http.base_url}: {exc}") from exc
         latency_ms = int((time.perf_counter() - started) * 1000)
+        RECORDER.observe("model", name, latency_ms, error=resp.status_code != 200)  # Week 14 (D-080)
 
         if resp.status_code != 200:
             raise LLMError(f"Ollama error {resp.status_code}: {resp.text[:300]}")

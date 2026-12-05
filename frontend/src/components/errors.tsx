@@ -3,6 +3,7 @@
 import { WifiOff } from "lucide-react";
 import { Component, useEffect, useState, type ErrorInfo, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { reportError } from "../lib/monitoring";
 
 export function NotFound() {
   return (
@@ -27,6 +28,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error("dashboard crashed", error, info.componentStack);
+    reportError(error, info.componentStack ?? ""); // Week 14: Settings -> Errors
   }
 
   render() {
@@ -67,6 +69,27 @@ export function OfflineBanner() {
     <div role="status" className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-2 bg-ink px-4 py-2 text-sm text-sheet">
       <WifiOff className="size-4" aria-hidden />
       No internet connection. Changes will need it; the page updates when it is back.
+    </div>
+  );
+}
+
+/** Week 14 (D-082): a staging copy says so on every screen, so nobody mistakes it for the real one. */
+export function StagingBanner() {
+  const [env, setEnv] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/health")
+      .then((r) => r.json())
+      .then((h: { env?: string }) => live && setEnv(h.env ?? null))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (env !== "staging") return null;
+  return (
+    <div role="note" className="bg-warm px-4 py-1.5 text-center text-sm font-semibold text-[#2b1d00]">
+      Staging - a test copy with anonymised customers. Nothing here reaches real customers.
     </div>
   );
 }

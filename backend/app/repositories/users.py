@@ -30,6 +30,7 @@ class UserRepository(BusinessScopedRepository[User]):
     def team(self) -> list[User]:
         """Admins first, then by name/email; deactivated people last."""
         return self.find(
+            User.deleted_at.is_(None),  # Week 14: deleted accounts stay only as records
             order_by=[User.is_active.desc(), User.role, User.name, User.email],
         )
 

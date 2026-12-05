@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, getToken, login as apiLogin, setToken, setUnauthorizedHandler } from "./api";
+import { applyTheme, type Theme } from "./theme";
 
 /** What the server lets each role do (backend app/domain/roles.py). */
 export type Permission =
@@ -23,7 +24,8 @@ export type Permission =
   | "system.view"
   | "team.manage"
   | "audit.view"
-  | "notifications";
+  | "notifications"
+  | "data.export";
 
 export interface Me {
   user_id: string;
@@ -37,6 +39,11 @@ export interface Me {
   business_name: string;
   product_category: string;
   last_login_at: string | null;
+  // Week 14: profile (D-076)
+  phone?: string | null;
+  job_title?: string | null;
+  theme?: Theme;
+  created_at?: string | null;
   // Week 13
   email_verified: boolean;
   password_changed_at: string | null;
@@ -105,6 +112,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!token) return;
     api<Me>("/api/auth/me").then(setMe, () => undefined);
   }, [token]);
+
+  // Week 14: the person's theme, on every device they sign in on.
+  useEffect(() => {
+    if (me?.theme) applyTheme(me.theme);
+  }, [me?.theme]);
 
   const signIn = useCallback(
     async (email: string, password: string) => {

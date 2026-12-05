@@ -115,7 +115,7 @@ function activityText(a: Activity, me: string | undefined): string {
         return a.detail.new
           ? `The old "Assigned to" field said "${a.detail.was}", so ${a.detail.new} now owns this lead`
           : `The old "Assigned to" field said "${a.detail.was}". That is not an active salesperson, so the lead has no owner`;
-      if (a.detail.reason === "owner_deactivated" || a.detail.reason === "owner_not_salesperson")
+      if (a.detail.reason === "owner_deactivated" || a.detail.reason === "owner_not_salesperson" || a.detail.reason === "owner_deleted")
         return `Back in the Unassigned queue (${a.detail.old} is no longer a salesperson)`;
       return a.detail.new ? `${who} gave it to ${a.detail.new}` : `${who} put it back in the Unassigned queue`;
     case "takeover":

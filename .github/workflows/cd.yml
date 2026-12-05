@@ -1,0 +1,95 @@
+# Continuous delivery (Week 14, D-083): main goes to staging by itself; production after approval.
+#
+#   staging     after CI passes on main: deploy/cd_deploy.sh to the staging server, smoke test
+#   production  by hand (Actions -> CD -> Run workflow, a commit or tag that passed staging),
+#               waiting for a reviewer of the "production" environment to approve
+#
+# Each step backs up first and rolls back by itself: deploy/update.py when the new version is
+# not healthy, deploy/cd_deploy.sh (update.py --rollback) when the smoke test fails.
+#
+# Set up once (Settings -> Environments -> "staging" and "production"; docs/deployment.md, "CI/CD"):
+#   secrets    DEPLOY_SSH_KEY     a private key whose public half is in the server's authorized_keys
+#              DEPLOY_KNOWN_HOSTS the server's line from `ssh-keyscan -H <host>`
+#              SMOKE_PASSWORD     optional: a smoke-test account's password (with SMOKE_EMAIL)
+#   variables  DEPLOY_HOST, DEPLOY_USER, DEPLOY_URL; optional DEPLOY_DIR (lead-desk), DEPLOY_PORT,
+#              SMOKE_EMAIL
+#   production: add yourself under "Required reviewers"
+# Without them the jobs say "not set up" and pass, so forks and new copies stay green.
+name: CD
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit SHA or tag to put in production (it must have passed staging)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-${{ github.event_name == 'workflow_dispatch' && 'production' || 'staging' }}
+  cancel-in-progress: false
+
+jobs:
+  staging:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ vars.DEPLOY_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - name: Deploy and check
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_URL: ${{ vars.DEPLOY_URL }}
+          DEPLOY_DIR: ${{ vars.DEPLOY_DIR || 'lead-desk' }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+          DEPLOY_REF: ${{ github.event.workflow_run.head_sha }}
+          SMOKE_EMAIL: ${{ vars.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+        run: bash deploy/cd_ci_step.sh
+
+  production:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.DEPLOY_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The version must exist
+        id: ref
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          case "$REF" in *[!A-Za-z0-9._/-]*) echo "unexpected characters in ref"; exit 1 ;; esac
+          sha=$(git rev-parse --verify "${REF}^{commit}")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Deploying $REF = $sha"
+      - name: Deploy and check
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_URL: ${{ vars.DEPLOY_URL }}
+          DEPLOY_DIR: ${{ vars.DEPLOY_DIR || 'lead-desk' }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+          DEPLOY_REF: ${{ steps.ref.outputs.sha }}
+          SMOKE_EMAIL: ${{ vars.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+        run: bash deploy/cd_ci_step.sh

@@ -7,6 +7,7 @@ import { useToast } from "../components/toasts";
 import { Button, Empty, ErrorNote, Field, Input, PageHeader, ScrollX, Select, Spinner } from "../components/ui";
 import { api } from "../lib/api";
 import { clockTime, dateTime, shortTime } from "../lib/format";
+import { SessionRow, type SessionInfo } from "./AccountData";
 
 export type Role = "admin" | "salesperson";
 
@@ -32,6 +33,11 @@ export interface Member {
   invited?: boolean; // no password yet: waiting for them to accept the email invitation
   invite_expires_at?: string | null;
   email_verified?: boolean;
+  // Week 14
+  phone?: string | null;
+  job_title?: string | null;
+  active_sessions?: number;
+  last_active_at?: string | null;
 }
 
 interface Credentials {
@@ -280,6 +286,40 @@ function MemberRow({ m, onCredentials }: { m: Member; onCredentials: (c: Credent
     },
     onError: fail,
   });
+  // Week 14 (D-078): this person's signed-in devices, and signing them out.
+  const [showDevices, setShowDevices] = useState(false);
+  const devices = useQuery({
+    queryKey: ["team-sessions", m.user_id],
+    queryFn: () => api<SessionInfo[]>(`/api/team/${m.user_id}/sessions`),
+    enabled: showDevices,
+  });
+  const endOne = useMutation({
+    mutationFn: (id: string) => api(`/api/team/${m.user_id}/sessions/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["team-sessions", m.user_id] });
+      done();
+      toast.show(`${who} was signed out on that device.`);
+    },
+    onError: fail,
+  });
+  const endAll = useMutation({
+    mutationFn: () => api<{ ended: number }>(`/api/team/${m.user_id}/sessions`, { method: "DELETE" }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["team-sessions", m.user_id] });
+      done();
+      toast.show(`${who} was signed out on every device.`);
+    },
+    onError: fail,
+  });
+  // Week 14 (D-077): deleting an account (the person's leads go back to the queue).
+  const remove = useMutation({
+    mutationFn: () => api(`/api/team/${m.user_id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      done();
+      toast.show(`${who}'s account was deleted. Their open leads are back in the queue.`);
+    },
+    onError: fail,
+  });
   const rotate = useMutation({
     mutationFn: () => api<Member>(`/api/team/${m.user_id}/referral-code`, { method: "POST" }),
     onSuccess: (u) => {
@@ -321,6 +361,11 @@ function MemberRow({ m, onCredentials }: { m: Member; onCredentials: (c: Credent
                 change
               </button>
             ) : null}
+          </div>
+        )}
+        {(m.job_title || m.phone) && (
+          <div className="text-xs text-ink-3">
+            {[m.job_title, m.phone].filter(Boolean).join(" · ")}
           </div>
         )}
         <Link to={`/audit?target_id=${m.user_id}`} className="inline-flex min-h-6 items-center text-xs text-ink-3 underline hover:text-ink">
@@ -373,6 +418,42 @@ function MemberRow({ m, onCredentials }: { m: Member; onCredentials: (c: Credent
           </div>
         ) : null}
         <div className="text-xs text-ink-3">{m.last_login_at ? `Last sign-in ${shortTime(m.last_login_at)}` : "Never signed in"}</div>
+        {m.active_sessions ? (
+          <div className="text-xs text-ink-3">
+            Signed in on {m.active_sessions} device{m.active_sessions === 1 ? "" : "s"}
+            {m.last_active_at ? `, active ${shortTime(m.last_active_at)}` : ""}{" "}
+            {!m.is_you && (
+              <button
+                type="button"
+                aria-expanded={showDevices}
+                className="inline-flex min-h-6 items-center underline hover:text-ink"
+                onClick={() => setShowDevices((v) => !v)}
+              >
+                {showDevices ? "hide devices" : "devices"}
+              </button>
+            )}
+          </div>
+        ) : null}
+        {showDevices && (
+          <div className="mt-2 w-72 max-w-full">
+            {devices.isPending ? (
+              <Spinner label="Loading devices" />
+            ) : devices.isError ? (
+              <ErrorNote error={devices.error} />
+            ) : devices.data.length === 0 ? (
+              <p className="text-xs text-ink-3">Not signed in anywhere now.</p>
+            ) : (
+              <ul aria-label={`Devices of ${who}`} className="divide-y divide-rule rounded-md border border-rule">
+                {devices.data.map((d) => (
+                  <SessionRow key={d.session_id} s={d} busy={endOne.isPending && endOne.variables === d.session_id} onEnd={() => endOne.mutate(d.session_id)} endLabel="Sign out" />
+                ))}
+              </ul>
+            )}
+            <Button tone="danger" className="mt-2 h-8 text-xs" busy={endAll.isPending} onClick={() => endAll.mutate()}>
+              Sign out on every device
+            </Button>
+          </div>
+        )}
         {m.locked_until ? (
           <div className="mt-1 text-xs font-medium text-danger">
             Locked until {new Date(m.locked_until).getTime() - Date.now() > 12 * 3600_000 ? dateTime(m.locked_until) : clockTime(m.locked_until)} after {m.failed_sign_ins} wrong passwords{" "}
@@ -417,6 +498,17 @@ function MemberRow({ m, onCredentials }: { m: Member; onCredentials: (c: Credent
               }
             >
               {m.is_active ? "Deactivate" : "Reactivate"}
+            </Button>
+            <Button
+              tone="danger"
+              busy={remove.isPending}
+              onClick={() =>
+                window.confirm(
+                  `Delete ${who}'s account? It can't be undone. They are signed out, their name, email and phone are removed, and their open leads go back to the queue. What they did stays in the records as "Deleted user".`,
+                ) && remove.mutate()
+              }
+            >
+              Delete account
             </Button>
           </div>
         )}

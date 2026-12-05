@@ -8,6 +8,7 @@ import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { dateTime, displayName, TEMPLATE_LABEL } from "../lib/format";
 import { AlertRouting, BusinessProfile, Messaging, Rates, Templates } from "./SettingsAdmin";
+import { Errors, ExportData, PerformanceMonitor } from "./SettingsOps";
 import type { NurtureConfig, NurtureParam, Product, QualificationConfig, Slot, Template, Upcoming } from "../lib/types";
 
 const WEIGHT_LABEL: Record<string, string> = {
@@ -64,6 +65,9 @@ export const SECTIONS: { key: string; label: string; render: () => ReactNode }[]
   { key: "before", label: "Before automation", render: () => <Baseline /> },
   { key: "go-live", label: "Go-live checklist", render: () => <GoLive /> },
   { key: "system", label: "System", render: () => <System /> },
+  { key: "errors", label: "Errors", render: () => <Errors /> }, // Week 14
+  { key: "performance", label: "Performance", render: () => <PerformanceMonitor /> },
+  { key: "export", label: "Export data", render: () => <ExportData /> },
 ];
 
 export function Settings() {

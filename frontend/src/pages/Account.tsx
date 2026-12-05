@@ -9,6 +9,8 @@ import { CurrentPasswordField, NewPasswordFields } from "../components/password"
 import { Button, ErrorNote, Field, Input, PageHeader, Spinner } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { applyTheme, type Theme } from "../lib/theme";
+import { Devices, YourData } from "./AccountData";
 import { dateTime } from "../lib/format";
 import { currentEndpoint, support, turnOn, type PushInfo } from "../lib/push";
 import type { AlertKind, AlertPrefs } from "../lib/types";
@@ -63,6 +65,8 @@ function YourDetails() {
   const { me, refreshMe, replaceToken } = useAuth();
   const toast = useToast();
   const [name, setName] = useState(me?.name ?? "");
+  const [phone, setPhone] = useState(me?.phone ?? "");
+  const [jobTitle, setJobTitle] = useState(me?.job_title ?? "");
   const [changing, setChanging] = useState(false);
   const [newEmail, setNewEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -71,14 +75,24 @@ function YourDetails() {
   const [verifyCode, setVerifyCode] = useState("");
   const [verifySent, setVerifySent] = useState(false);
   useEffect(() => setName(me?.name ?? ""), [me?.name]);
+  useEffect(() => setPhone(me?.phone ?? ""), [me?.phone]);
+  useEffect(() => setJobTitle(me?.job_title ?? ""), [me?.job_title]);
 
-  const saveName = useMutation({
-    mutationFn: () => api("/api/auth/me", { method: "PATCH", json: { name } }),
+  // Week 14 (D-076): name, phone and job title together; the theme saves as soon as it is picked.
+  const saveProfile = useMutation({
+    mutationFn: () => api("/api/auth/me", { method: "PATCH", json: { name, phone, job_title: jobTitle } }),
     onSuccess: async () => {
       await refreshMe();
-      toast.show("Name saved.");
+      toast.show("Saved.");
     },
   });
+  const saveTheme = useMutation({
+    mutationFn: (theme: Theme) => api("/api/auth/me", { method: "PATCH", json: { theme } }),
+    onMutate: (theme) => applyTheme(theme),
+    onSuccess: () => refreshMe(),
+  });
+  const profileDirty =
+    name.trim() !== (me?.name ?? "") || phone.trim() !== (me?.phone ?? "") || jobTitle.trim() !== (me?.job_title ?? "");
   const start = useMutation({
     mutationFn: () => api<{ message: string }>("/api/auth/email", { method: "POST", json: { new_email: newEmail, current_password: password } }),
     onSuccess: async (r) => {
@@ -133,17 +147,49 @@ function YourDetails() {
         className="mt-5 flex max-w-sm flex-col gap-3"
         onSubmit={(e) => {
           e.preventDefault();
-          saveName.mutate();
+          saveProfile.mutate();
         }}
       >
         <Field label="Name" htmlFor="my-name" hint="Shown to your team and in the audit log.">
           <Input id="my-name" autoComplete="name" maxLength={255} value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
-        {saveName.isError && <ErrorNote error={saveName.error} />}
-        <Button type="submit" busy={saveName.isPending} disabled={!name.trim() || name.trim() === me.name} className="self-start">
-          Save name
+        <Field label="Phone" htmlFor="my-phone" hint="Optional. Your admins see it on the Team page, to reach you about a lead.">
+          <Input id="my-phone" type="tel" autoComplete="tel" maxLength={30} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 98765 43210" />
+        </Field>
+        <Field label="Job title" htmlFor="my-title" hint="Optional, e.g. Sales executive.">
+          <Input id="my-title" autoComplete="organization-title" maxLength={80} value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} />
+        </Field>
+        {saveProfile.isError && <ErrorNote error={saveProfile.error} />}
+        <Button type="submit" busy={saveProfile.isPending} disabled={!name.trim() || !profileDirty} className="self-start">
+          Save details
         </Button>
       </form>
+
+      <fieldset className="mt-8 max-w-sm">
+        <legend className="text-sm font-medium">Theme</legend>
+        <div role="radiogroup" aria-label="Theme" className="mt-2 flex w-fit rounded-md border border-rule bg-sheet p-0.5">
+          {(
+            [
+              ["system", "Like this device"],
+              ["light", "Light"],
+              ["dark", "Dark"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={(me.theme ?? "system") === value}
+              onClick={() => saveTheme.mutate(value)}
+              className={`rounded px-3 py-1.5 text-sm font-medium ${(me.theme ?? "system") === value ? "bg-ink text-sheet" : "text-ink-2 hover:text-ink"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="mt-1 text-xs text-ink-3">Saved with your account: it follows you to every phone and computer.</p>
+        {saveTheme.isError && <ErrorNote error={saveTheme.error} />}
+      </fieldset>
 
       <div className="mt-8 max-w-sm">
         <p className="text-sm font-medium">Email</p>
@@ -292,6 +338,8 @@ export function Account() {
           <dd>{me?.business_name || "-"}</dd>
           <dt className="text-ink-3">Last sign-in</dt>
           <dd>{me?.last_login_at ? dateTime(me.last_login_at) : "-"}</dd>
+          <dt className="text-ink-3">Member since</dt>
+          <dd>{me?.created_at ? dateTime(me.created_at) : "-"}</dd>
         </dl>
         <p className="mt-3 max-w-prose text-xs text-ink-3">An admin can change your role on the Team page.</p>
       </section>
@@ -309,13 +357,8 @@ export function Account() {
           }}
         />
       </section>
-      <section className="border-t border-rule px-5 py-8 md:px-8">
-        <h2 className="text-[19px] font-semibold">Lost a phone?</h2>
-        <p className="mt-1 max-w-prose text-sm text-ink-2">Sign out on every phone and computer, this one included. Then sign in again here.</p>
-        <Button className="mt-4" onClick={() => void signOutEverywhere()}>
-          Sign out everywhere
-        </Button>
-      </section>
+      <Devices onSignOutEverywhere={() => void signOutEverywhere()} />
+      <YourData />
     </div>
   );
 }

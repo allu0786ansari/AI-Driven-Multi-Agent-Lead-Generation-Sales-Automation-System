@@ -7,7 +7,7 @@ import {
   Routes,
   useLocation,
 } from "react-router-dom";
-import { ErrorBoundary, NotFound, OfflineBanner } from "./components/errors";
+import { ErrorBoundary, NotFound, OfflineBanner, StagingBanner } from "./components/errors";
 import { Shell } from "./components/shell";
 import { Spinner } from "./components/ui";
 import { ToastProvider, useToast } from "./components/toasts";
@@ -29,6 +29,7 @@ import {
 import { Login } from "./pages/Login";
 import { Mailbox } from "./pages/Mailbox";
 import { Privacy } from "./pages/Privacy";
+import { Overview } from "./pages/Overview";
 import { Products } from "./pages/Products";
 import { Performance, TeamPerformance } from "./pages/Performance";
 import { Settings } from "./pages/Settings";
@@ -58,6 +59,11 @@ function Guard({
   ) : (
     <Navigate to="/leads" replace />
   );
+}
+
+/** Week 14: admins start on the Overview, salespeople on their leads. */
+function Home() {
+  return <Navigate to={useAuth().can("analytics.view") ? "/overview" : "/leads"} replace />;
 }
 
 function SignedIn() {
@@ -91,6 +97,7 @@ export default function App() {
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
+          <StagingBanner />
           <OfflineBanner />
           <ToastProvider>
             <AuthProvider>
@@ -103,7 +110,15 @@ export default function App() {
                 <Route path="/privacy" element={<Privacy />} />
                 <Route path="/mailbox" element={<Mailbox />} />
                 <Route element={<SignedIn />}>
-                  <Route path="/" element={<Navigate to="/leads" replace />} />
+                  <Route path="/" element={<Home />} />
+                  <Route
+                    path="/overview"
+                    element={
+                      <Guard permission="analytics.view">
+                        <Overview />
+                      </Guard>
+                    }
+                  />
                   <Route path="/leads" element={<Inbox />}>
                     <Route index element={<NoLeadSelected />} />
                     <Route path=":leadId" element={<LeadPane />} />

@@ -100,6 +100,9 @@ def test_every_dashboard_route_checks_a_permission(
         "/api/auth/forgot", "/api/auth/reset", "/api/auth/invite/check", "/api/auth/invite/accept",
         "/api/auth/password-check", "/api/mailbox", "/api/auth/email", "/api/auth/email/confirm",
         "/api/auth/email/verify", "/api/auth/email/verify/confirm", "/api/privacy",
+        # Week 14: your own devices and data; browser reports
+        "/api/auth/sessions", "/api/auth/sessions/{session_id}", "/api/auth/sessions/end-others",
+        "/api/auth/me/export", "/api/auth/me/delete", "/api/client-errors", "/api/client-metrics",
     }  # fmt: skip
     checked, open_ = 0, []
     for path, ops in client.get("/openapi.json").json()["paths"].items():

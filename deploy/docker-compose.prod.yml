@@ -16,10 +16,12 @@ services:
       args:
         NODE_IMAGE: ${NODE_IMAGE:-node:24-slim}
         PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
+        GIT_COMMIT: ${GIT_COMMIT:-}
     image: leadgen-agent:prod
     env_file: ../backend/.env
     environment:
-      APP_ENV: production
+      # production, or staging for a test copy (Week 14: sudo STAGING=1 bash deploy/install.sh)
+      APP_ENV: ${APP_ENV:-production}
       DATABASE_URL: sqlite:////data/app.db
       BACKUP_DIR: /data/backups
       FRONTEND_DIST: /app/frontend/dist

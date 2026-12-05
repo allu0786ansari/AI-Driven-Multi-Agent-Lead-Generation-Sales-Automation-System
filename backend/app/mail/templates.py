@@ -206,3 +206,31 @@ def verify_code(*, business: str, name: str, code: str, minutes: int) -> Email:
         code=code,
     )
     return Email("verify_code", subject, text, html, sensitive=True)
+
+
+def account_deleted(*, business: str, name: str, by_admin: bool, when: str) -> Email:
+    """Week 14 (D-077): sent to the address the account used, just before it is anonymised."""
+    who = name or "there"
+    how = "Your admin deleted" if by_admin else "You deleted"
+    subject = "Your Lead desk account was deleted"
+    text = (
+        f"Hello {who},\n\n"
+        f"{how} your Lead desk account at {business} on {when}. You can no longer sign in, "
+        "and your name, email and phone were removed from it.\n\n"
+        "What you did in the dashboard (messages to customers, sales, the audit log) stays with "
+        'the business as its record, shown as "Deleted user".\n\n'
+        "If this wasn't expected, contact the business.\n\n"
+        f"{FOOTER}\n"
+    )
+    html = _html(
+        "Your account was deleted",
+        [
+            f"Hello {escape(who)},",
+            f"{how} your Lead desk account at {escape(business)} on {escape(when)}. You can no longer "
+            "sign in, and your name, email and phone were removed from it.",
+            "What you did in the dashboard (messages to customers, sales, the audit log) stays with the "
+            "business as its record, shown as “Deleted user”.",
+            "If this wasn't expected, contact the business.",
+        ],
+    )
+    return Email("account_deleted", subject, text, html, sensitive=False)

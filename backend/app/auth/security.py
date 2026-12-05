@@ -150,14 +150,16 @@ class TokenClaims:
     expires_at: datetime | None = None
 
 
-def create_access_token(user_id: str, version: int = 0, expires_minutes: int | None = None) -> str:
+def create_access_token(
+    user_id: str, version: int = 0, expires_minutes: int | None = None, token_id: str | None = None
+) -> str:
     settings = get_settings()
     now = utcnow()
     minutes = expires_minutes if expires_minutes is not None else settings.jwt_expire_minutes
     claims = {
         "sub": user_id,
         "ver": version,
-        "jti": uuid.uuid4().hex,
+        "jti": token_id or uuid.uuid4().hex,  # Week 14: the session ID (user_sessions)
         "iat": now,
         "exp": now + timedelta(minutes=minutes),
     }

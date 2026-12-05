@@ -113,7 +113,7 @@ export interface LeadDetail extends LeadSummary {
 
 export interface Assignment {
   created_at: string;
-  reason: "manual" | "reassign" | "unassign" | "referral" | "owner_deactivated" | "owner_not_salesperson" | "migrated";
+  reason: "manual" | "reassign" | "unassign" | "referral" | "owner_deactivated" | "owner_not_salesperson" | "owner_deleted" | "migrated";
   from_name: string | null;
   to_name: string | null;
   by_name: string | null;

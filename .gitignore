@@ -42,3 +42,4 @@ dist/
 deploy/.env
 deploy/offsite/*
 !deploy/offsite/.gitkeep
+deploy/.deploy-history.json

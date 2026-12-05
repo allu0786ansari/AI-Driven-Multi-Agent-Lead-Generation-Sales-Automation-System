@@ -23,7 +23,9 @@ class Settings(BaseSettings):
     )
 
     # General
-    app_env: Literal["development", "test", "production"] = "development"
+    # Week 14 (D-082): "staging" is a production-like copy for trying changes before they reach
+    # the team: same safety checks, a "Staging" banner, hidden from search engines, test mode only.
+    app_env: Literal["development", "test", "staging", "production"] = "development"
     log_level: str = "INFO"
     log_json: bool = True
 
@@ -216,6 +218,17 @@ class Settings(BaseSettings):
     healthcheck_ping_minutes: float = 5.0
     error_alert_threshold: int = 5  # this many errors within 15 minutes alert the admins
     worker_stale_seconds: float = 180.0  # no worker loop for this long = the worker is stuck
+    # Week 14 (D-080): performance monitoring. Admins are told when the API's p95 over 10 minutes
+    # is above this (with at least PERF_ALERT_MIN_REQUESTS requests), or events wait in the queue
+    # longer than QUEUE_ALERT_MINUTES. METRICS_TOKEN switches on /metrics (Prometheus) for an
+    # outside monitoring system; empty = /metrics answers 404.
+    # Week 14 (D-083): the git commit this image was built from (set by deploy/update.py), so a
+    # deployment can check that the right version is running (GET /api/health "commit").
+    git_commit: str = ""
+    perf_slow_ms: float = 2000.0
+    perf_alert_min_requests: int = 30
+    queue_alert_minutes: float = 5.0
+    metrics_token: str = ""
 
     # Load tests only: the test model waits this long before answering (scripts/loadtest.py)
     fake_llm_delay_seconds: float = 0.0
@@ -273,6 +286,11 @@ class Settings(BaseSettings):
                 return json.loads(text)
             return [c.strip() for c in text.split(",") if c.strip()]
         return v
+
+    @property
+    def production_like(self) -> bool:
+        """Production and staging: real HTTPS addresses, no developer conveniences."""
+        return self.app_env in ("production", "staging")
 
     @property
     def docs_enabled(self) -> bool:

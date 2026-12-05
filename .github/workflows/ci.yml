@@ -68,7 +68,7 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -93,7 +93,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - name: Tools (step 0)
@@ -180,7 +180,7 @@ jobs:
           pip install pip-audit
           pip-audit -r backend/requirements.lock --progress-spinner off   # what the image installs
           pip-audit -r backend/requirements.txt --progress-spinner off    # what a fresh install gets
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - name: Dashboard dependencies (npm advisories; shipped code only)
@@ -236,7 +236,7 @@ jobs:
           pip install -r requirements.txt
           python -m scripts.simulate demo --url http://127.0.0.1:8000
           sleep 3
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm

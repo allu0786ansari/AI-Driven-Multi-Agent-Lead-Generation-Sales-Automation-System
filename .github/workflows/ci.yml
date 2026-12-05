@@ -198,7 +198,7 @@ jobs:
       - name: Build the image
         run: docker build -t leadgen-agent:ci .
       - name: Scan the image (critical, fixable vulnerabilities fail the build)
-        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8  # v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with:
           version: v0.76.2  # older Trivy releases' downloads were withdrawn
           image-ref: leadgen-agent:ci

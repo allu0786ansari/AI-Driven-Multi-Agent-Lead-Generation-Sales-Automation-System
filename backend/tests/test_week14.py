@@ -104,6 +104,7 @@ def actions() -> list[str]:
             "Firefox on Mac",
         ),
         ("python-httpx/0.28", "A script or app"),
+        ("Python-urllib/3.12", "A script or app"),
         ("", "Unknown device"),
         (None, "Unknown device"),
     ],
@@ -519,6 +520,13 @@ def test_occurrences_are_capped_and_old_closed_groups_forgotten(user) -> None:  
         tracking.prune(s)
     with session_scope() as s:
         assert s.scalar(select(func.count()).select_from(ErrorGroup)) == 0
+
+
+def test_long_stacks_keep_their_start_and_end() -> None:
+    text = "Traceback (most recent call last):\n" + "x" * 20_000 + "\nRuntimeError: the end"
+    clipped = tracking._clip(text)
+    assert len(clipped) < tracking.MAX_DETAIL + 100
+    assert clipped.startswith("Traceback") and clipped.endswith("RuntimeError: the end")
 
 
 def test_messages_are_grouped_without_their_numbers() -> None:

@@ -1,9 +1,35 @@
 PROJECT PROPOSAL
 AI-Driven Multi-Agent Lead Generation & Sales Automation System
 ==================================================================
-Revision 14 - 7 December 2026 (Week 13 build: baseline release
-requirements)
+Revision 15 - 8 December 2026 (Week 14 build: reliable, manageable,
+user-friendly)
 (Companion document: technical_implementation_spec.txt)
+
+
+REVISION 15 NOTES (see docs/DECISIONS.md D-076 to D-084,
+docs/product_checklist.md)
+---------------------------------------------------------
+- Week 14 (built): the 17-item product checklist was checked; all are
+  in place, six built this week and four completed:
+  - Admins start on an Overview: what needs them now (leads waiting
+    for an owner, hot leads nobody answered, people at their limit,
+    errors, slow answers), today's numbers, who is working, the system.
+  - Everyone sees every phone and computer signed in to their account
+    and can sign one out; admins can too (a lost phone, a shared PC).
+  - Profiles with phone, job title and a light or dark theme.
+  - Anyone can download the data held about them or delete their
+    account; admins can export all the business's data as a ZIP.
+  - Errors from the server and from people's screens are collected,
+    grouped and alerted on; response times, the AI model's speed and
+    how fast pages load are measured, with an alert when it gets slow.
+  - A staging copy with yesterday's data, anonymised, where each new
+    version runs before the team gets it; deployments go there
+    automatically and to production after approval, checked and
+    rolled back by themselves if anything fails.
+  - A later rollback keeps what was written since the update.
+  - Security updates for dependencies are proposed weekly.
+- Still open: two-factor sign-in for admins, an idle timeout, an
+  outside penetration test, a lawyer's review of the privacy notice.
 
 
 REVISION 14 NOTES (see docs/DECISIONS.md D-070 to D-075,
@@ -674,6 +700,10 @@ Week 13 (built, Rev 14): baseline release requirements
     email); current password rules; rate limits; error handling;
     privacy notice; screen-size and accessibility tests
     (docs/release_checklist.md)
+Week 14 (built, Rev 15): reliable, manageable, user-friendly
+  - Overview, signed-in devices, profiles, data export and deletion,
+    error tracking, performance monitoring, staging, CD and rollback
+    (docs/product_checklist.md)
 Build side complete; next: the business's go-live steps
 (docs/go_live.md).
 

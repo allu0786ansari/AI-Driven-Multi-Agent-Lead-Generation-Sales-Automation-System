@@ -424,6 +424,9 @@ jobs:
           python3 deploy/update.py --history
       - name: Staging copy from a production backup, anonymised (Week 14)
         run: |
+          # Customers to anonymise: the demo conversations, sent to the app as Meta would.
+          $COMPOSE exec -T app python -m scripts.simulate demo --url http://127.0.0.1:8000 | tail -3
+          sleep 8
           name=$($COMPOSE exec -T app python -m scripts.backup now | sed -n 's/.*Backed up to \([^ ]*\).*/\1/p')
           echo "production backup: $name"
           # In a one-off container that believes it is staging (the refresh refuses on production).
@@ -439,6 +442,7 @@ jobs:
           assert con.execute("select count(*) from inbound_events").fetchone()[0] == 0
           texts = [r[0] for r in con.execute("select text from messages where text != ''")]
           assert all(t.startswith("[") for t in texts), texts[:3]
+          assert len(names) >= 5 and texts, (len(names), len(texts))
           print(f"anonymised: {len(names)} customers, {len(texts)} messages")
           PY
       - name: Logs

@@ -6,7 +6,8 @@ These are the requirements every user-facing application needs before release. F
 - what is still open.
 
 Decisions are in [DECISIONS.md](DECISIONS.md) (D-070 to D-075 for Week 13). Security detail is in
-[security_review.md](security_review.md).
+[security_review.md](security_review.md). The next list (profiles, sessions, error tracking,
+monitoring, CI/CD, staging ...) is [product_checklist.md](product_checklist.md) (Week 14).
 
 **Summary:**
 - **All 18 are in place.**

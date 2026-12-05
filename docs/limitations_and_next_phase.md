@@ -58,6 +58,7 @@ Everything on the build side for running it every day on a server:
 | 11 | Server kit (Caddy HTTPS, `install.sh`, `update.py` with rollback of code and database), security headers and checks, server-side sign-out, encrypted off-site backups, System page and system alerts, uptime heartbeat, customer-data retention, dependency scanning, load test with a slow model, parallel replies |
 | 12 | The dashboard as a phone app with push notifications, the go-live checklist, Before and now on Analytics, guides (go_live.md, guide_salesperson.md, guide_admin.md) |
 | 13 | Baseline release requirements (release_checklist.md): invitations by email, forgot password with an emailed code, change of email, NIST password rules, email validation, rate limits on every route, one answer for unexpected errors, a privacy notice and a customer's copy of their data, every page tested at 8 screen sizes and for WCAG 2.2 AA |
+| 14 | Reliable, manageable, user-friendly (product_checklist.md): signed-in devices, profiles and theme, your data and deleting accounts, the business's data as a ZIP, an admin Overview, centralized error tracking, performance monitoring with alerts and /metrics, a staging environment from anonymised data, CD (staging, then production with approval), a manual rollback that keeps the data, weekly vulnerability scans and Dependabot |
 
 **What is left is the business's part** (docs/go_live.md):
 - Meta approvals and tokens;

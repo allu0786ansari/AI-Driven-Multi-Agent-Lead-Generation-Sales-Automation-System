@@ -101,9 +101,20 @@ def _our_frame(tb: TracebackType | None) -> str:
     return best
 
 
+MAX_DETAIL = 8000
+
+
+def _clip(text: str, limit: int = MAX_DETAIL) -> str:
+    """Long stacks keep their start (what was called) and their end (what failed)."""
+    if len(text) <= limit:
+        return text
+    head = limit // 4
+    return f"{text[:head]}\n  ... ({len(text) - limit} characters left out) ...\n{text[-(limit - head) :]}"
+
+
 def _stack(exc: BaseException) -> str:
     text = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
-    return mask_pii(text)[-8000:]
+    return _clip(mask_pii(text))
 
 
 class Tracker:
@@ -171,7 +182,7 @@ class Tracker:
                 where=page[:300],
                 user_id=user_id,
                 device=device[:120],
-                detail=detail[-8000:],
+                detail=_clip(detail),
             )
         )
         return True

@@ -67,8 +67,13 @@ Every point has a line on your statement saying why.
   minutes. You are signed out everywhere and then sign in with the new password.
 - **Signed out on its own?** Sessions last 12 hours, and end when the password or email changes.
   Sign in again; you come back to the same page.
-- **You page:** change your name, your password, or your email (it needs your password and a code
-  sent to both the old and the new address).
+- **You page:** change your name, phone, job title, the theme (light, dark or like the device),
+  your password, or your email (it needs your password and a code sent to both the old and the new
+  address).
+- **Where you're signed in** (You page): every phone and computer signed in to your account. Sign
+  out one you don't use any more, or all the others.
+- **Your data** (You page): **Download my data** gives you a copy of everything held about you.
+  **Delete my account** removes your account for good (ask your admin first if you are leaving).
 - **An email you didn't expect** ("your password was changed", "a code to reset your password"):
   tell your admin at once.
 
@@ -76,7 +81,7 @@ Every point has a line on your statement saying why.
 
 - Answer hot leads within 5 minutes; the clock starts when the lead is given to you.
 - Never share your account; the audit log records who did what.
-- Lost your phone? Sign in anywhere -> your account page -> **Sign out everywhere**, and tell
-  your admin.
+- Lost your phone? Sign in anywhere -> You page -> **Where you're signed in** -> sign that phone
+  out, then change your password and tell your admin.
 - Something wrong (a wrong price, a strange reply)? Tell your admin with the customer's name and
   time.

@@ -8,12 +8,12 @@
 and handed to the right salesperson, with a full audit trail.**
 
 [![CI](https://github.com/allu0786ansari/AI-Driven-Multi-Agent-Lead-Generation-Sales-Automation-System/actions/workflows/ci.yml/badge.svg)](https://github.com/allu0786ansari/AI-Driven-Multi-Agent-Lead-Generation-Sales-Automation-System/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.13.0-1f3a5f)
+![Version](https://img.shields.io/badge/version-0.14.0-1f3a5f)
 ![Python](https://img.shields.io/badge/Python-3.11%E2%80%933.15-3776AB?logo=python&logoColor=white)
 ![Platforms](https://img.shields.io/badge/tested%20on-Windows%20%7C%20Linux-555)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.143-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
-![Tests](https://img.shields.io/badge/tests-631%20%2B%2090%20%2B%2024%20e2e-2e7d32)
+![Tests](https://img.shields.io/badge/tests-682%20%2B%20102%20%2B%2028%20e2e-2e7d32)
 ![Security](https://img.shields.io/badge/OWASP%20ASVS%205.0-Level%201-5b2c83)
 
 [Quick start](#9-getting-started) · [Screenshots](#6-screenshots) · [Architecture](#4-system-architecture) ·
@@ -83,13 +83,17 @@ Two design principles run through the system:
   0 errors).
 - **Held-out evaluation:** with no language model at all, product answers were correct in 92.9% of
   cases and no reply contained a wrong price.
-- **Tests:** the system ships with 745 automated tests, including every page at 8 screen sizes and
+- **Tests:** the system ships with 812 automated tests, including every page at 8 screen sizes and
   a WCAG 2.2 AA accessibility audit, and is reviewed against OWASP ASVS 5.0 Level 1.
 - **Accounts:** invitations by email, forgot password with an emailed one-time code, and password
   rules from NIST SP 800-63B-4; all 18 baseline release requirements are mapped in
   [docs/release_checklist.md](docs/release_checklist.md).
 - **Deployment:** one command gives HTTPS, encrypted off-site backups, monitoring and self-rolling-back
-  updates.
+  updates; continuous delivery goes to a staging copy (anonymised data) first, then to production
+  after approval, and a later rollback keeps the data written since.
+- **Operations:** an admin Overview, signed-in devices, errors from server and browsers tracked and
+  grouped, response times and Core Web Vitals monitored with alerts and a Prometheus feed; the 17
+  items of the product checklist are mapped in [docs/product_checklist.md](docs/product_checklist.md).
 
 ---
 
@@ -393,6 +397,16 @@ mode, so the figures cover a single day.
 |---|
 | <img src="docs/screenshots/12_activity.png" alt="Activity page"> |
 
+### Running it day to day (Week 14)
+
+| Overview: what needs an admin now | Errors from server, worker and browsers, grouped |
+|---|---|
+| <img src="docs/screenshots/14_overview.png" alt="Overview page"> | <img src="docs/screenshots/15_errors.png" alt="Errors page"> |
+
+| Performance: response times, slowest routes, page loads | Your signed-in devices, your data, deleting your account |
+|---|---|
+| <img src="docs/screenshots/16_performance_monitoring.png" alt="Performance monitoring page"> | <img src="docs/screenshots/17_devices.png" alt="Signed-in devices on the You page"> |
+
 ### On the phone (installable PWA with push notifications)
 
 <img src="docs/screenshots/13_phone.png" alt="The dashboard on a phone: leads list, a conversation, analytics" width="100%">
@@ -456,12 +470,13 @@ It reports the estimate per lead, per qualified lead and per sale. In the demo, 
 
 | Check | Result |
 |---|---|
-| Backend tests (pytest): Linux on Python 3.11, 3.13 and 3.14; Windows on 3.13, 3.14 and 3.15 | **631 passed** |
-| Dashboard unit tests (Vitest) | **90 passed** |
-| End-to-end browser tests (Playwright, through the production container) | **24 passed**, including every page at 8 screen sizes (320-1920 px) and axe-core WCAG 2.2 AA with 0 violations |
+| Backend tests (pytest): Linux on Python 3.11, 3.13 and 3.14; Windows on 3.13, 3.14 and 3.15 | **682 passed** |
+| Dashboard unit tests (Vitest) | **102 passed** |
+| End-to-end browser tests (Playwright, through the production container) | **28 passed**, including every page at 8 screen sizes (320-1920 px) and axe-core WCAG 2.2 AA with 0 violations |
 | Deliberate rule-breaking (mutations) to prove the tests catch it | every one caught (20 in Week 9, 17 in Week 10, 16 in Week 12, 12 in Week 13) |
 | Permission drill: every route × signed-out, salesperson and admin, and cross-business | no route open by accident |
-| CI on every push (7 jobs) | tests, lint, `pip-audit`, `npm audit`, Trivy image scan, a production deploy with a forced failed update that must roll back, and `Setup_Command.md` run on a real Windows machine (Windows PowerShell 5.1) |
+| CI on every push (11 jobs) | tests, lint, `pip-audit`, `npm audit`, Trivy image scan, a production deploy with a forced failed update that must roll back, a deployment over SSH exactly as CD does it with a smoke test, a manual rollback that steps the schema back and keeps the data, the anonymised staging copy, dependency review on pull requests, and `Setup_Command.md` run on a real Windows machine (Windows PowerShell 5.1) |
+| Between pushes | a weekly vulnerability scan and Dependabot pull requests |
 
 ---
 
@@ -474,13 +489,13 @@ personal data. The review, with tests for each line and the known gaps, is in
 | Area | Controls |
 |---|---|
 | **Authentication** | NIST SP 800-63B-4 passwords [11]: 15-128 characters, ~47,000 common or breached passwords refused, no composition rules; bcrypt over SHA-256; account lockout (5 failures → 15 minutes); invitations by email; forgot password by a 6-digit emailed code (15 minutes, 5 tries, same answer for unknown emails) [12]; change of email confirmed at both addresses |
-| **Sessions** | JWT HS256 with a 12-hour expiry; server-side revocation (`jti` and token version); "sign out everywhere" |
+| **Sessions** | JWT HS256 with a 12-hour expiry; every sign-in a listed device (`jti` = session, browser, address, last use); sign out one device, all others or everywhere; admins can end anyone's |
 | **Authorisation** | Deny by default: every route declares a permission, and an automated drill calls every route as every role. Data is isolated per business and per salesperson in the repository layer |
 | **Web** | Strict Content-Security-Policy (no `unsafe-inline`), HSTS, no-store API caching, streamed request-size limit (413), rate limits on every route (429), unexpected errors answered with a trace ID only |
 | **Integrations** | HMAC-SHA256 webhook signatures with constant-time comparison. Outbound calls only to configured hosts; push subscriptions are allowlisted to the browsers' push services (SSRF protection) |
 | **Cryptography** | AES-256-GCM (chunked, truncation-proof) for off-site backups; Web Push per RFC 8291 and 8292 [2, 3], verified against the RFC test vector |
 | **Supply chain** | Locked dependencies; `pip-audit`, `npm audit` and a Trivy image scan on every push; runs as a non-root container user |
-| **Privacy** | A public privacy notice generated from the settings; a customer's copy of their data; personal data masked in logs; erasure on request; automatic erasure after a chosen period of inactivity; raw webhooks deleted after 90 days; a breach plan |
+| **Privacy** | A public privacy notice generated from the settings; a customer's copy of their data; everyone's own data as a download and account deletion (anonymised); the whole business as a ZIP; staging only from anonymised copies; personal data masked in logs; erasure on request; automatic erasure after a chosen period of inactivity; raw webhooks deleted after 90 days; a breach plan |
 | **Meta policy** | Explicit WhatsApp opt-in, STOP honoured at once, the 24-hour customer-service window, templates only when approved |
 
 These features support privacy-law obligations such as India's Digital Personal Data Protection
@@ -538,9 +553,11 @@ In Docker, put `docker compose exec app` in front of each command.
 |---|---|---|
 | Install | `sudo bash deploy/install.sh`: Docker, firewall, automatic security updates, secrets, first admin | `docker compose up -d` |
 | HTTPS | Caddy 2 with an automatic Let's Encrypt certificate (TLS 1.2+, HTTP/3) | ngrok static domain |
-| Updates | `python3 deploy/update.py`: backs up, builds, swaps, health-checks, and **rolls back code and database** on failure | Same |
+| Updates | `python3 deploy/update.py`: backs up, builds, swaps, health-checks, and **rolls back code and database** on failure; `--rollback` later steps the schema back and keeps the data | Same |
+| Delivery | GitHub Actions CD: main → staging automatically, production by hand after approval; each smoke-tested (`deploy/smoke.py`) and rolled back if it fails | - |
+| Staging | `STAGING=1 deploy/install.sh`; filled from an anonymised production backup (`scripts.staging_refresh`); banner, no search indexing, never messages anyone | - |
 | Backups | Daily local backups, plus encrypted off-site copies to S3, Backblaze B2, Cloudflare R2 or Wasabi, or a synced folder | Same |
-| Monitoring | `/api/health` (503 when down), a heartbeat to an uptime service, and alerts to admins on repeated errors, failed backups or audit-chain changes | Same |
+| Monitoring | `/api/health` (503 when down, with the running commit), a heartbeat to an uptime service, alerts to admins on new kinds of error, slow answers, waiting messages, failed backups or audit-chain changes; **Settings → Errors** and **→ Performance**; `/metrics` for Prometheus | Same |
 | Readiness | **Settings → Go-live checklist** tests the https address, Meta (number, templates, webhook subscriptions), model latency, alerts, backups and business setup | Same |
 
 Guides: [docs/deployment.md](docs/deployment.md) for the server, and
@@ -588,26 +605,26 @@ pilot).
 │   │   ├── ops/             health, config checks, off-site backups, retention, go-live check
 │   │   ├── api/  auth/      REST routes (thin), JWT, passwords, lockout
 │   │   └── db/              SQLAlchemy models
-│   ├── alembic/             12 migrations
+│   ├── alembic/             14 migrations
 │   ├── scripts/             simulate, evaluate, load test, backup, go-live, create_user ...
 │   ├── data/                sample catalog, evaluation sets
-│   └── tests/               631 tests
+│   └── tests/               682 tests
 ├── frontend/                React dashboard (src/), Vitest unit tests, Playwright e2e/
-├── deploy/                  Caddyfile, production compose, install.sh, update.py
+├── deploy/                  Caddyfile, production compose, install.sh, update.py, cd_deploy.sh, smoke.py
 ├── docs/                    proposal, spec, architecture, decisions, run log, guides, screenshots
 ├── Dockerfile, docker-compose*.yml
 ├── Setup_Command.md         install and test from the zip, beginning to end
-└── .github/workflows/ci.yml
+└── .github/                 workflows: ci.yml, cd.yml, security.yml (weekly); dependabot.yml
 ```
 
-In size: about 17,900 lines of application Python, 8,900 lines of backend tests, and 7,700 lines
+In size: about 22,600 lines of application Python, 10,400 lines of backend tests, and 11,600 lines
 of TypeScript.
 
 ---
 
 ## 13. Development process
 
-The system was built in **13 weekly increments** across three phases. Each week was built on its
+The system was built in **14 weekly increments** across three phases. Each week was built on its
 own branch and merged by pull request only when the full test suite of all previous weeks passed
 in CI.
 
@@ -626,13 +643,14 @@ in CI.
 | **3. Production** | 11 | Deployment with HTTPS, hardening, encrypted off-site backups, monitoring, retention, load test |
 | | 12 | Phone app with push notifications, go-live checklist, before-and-now comparison, user guides |
 | | 13 | Baseline release requirements: accounts by email, NIST passwords, rate limits, error handling, privacy notice, screen-size and accessibility tests |
+| | 14 | Reliable and manageable: signed-in devices, profiles, your data and account deletion, admin Overview, error tracking, performance monitoring, staging, CD, rollback that keeps data, scheduled scans |
 
 The engineering record:
-- **[docs/DECISIONS.md](docs/DECISIONS.md):** 75 recorded design decisions, each with its
+- **[docs/DECISIONS.md](docs/DECISIONS.md):** 84 recorded design decisions, each with its
   rationale and the documents it changed.
 - **[docs/RUNLOG.md](docs/RUNLOG.md):** what was built each week, how to run it, test results and
   problems found.
-- **Specification and proposal:** revised alongside the code (spec Rev 15, proposal Rev 14).
+- **Specification and proposal:** revised alongside the code (spec Rev 16, proposal Rev 15).
 
 To continue the project in a new Claude conversation, point it at this repository and ask it to
 read `docs/RUNLOG.md` and `docs/DECISIONS.md` first.
@@ -666,6 +684,7 @@ Details: [docs/limitations_and_next_phase.md](docs/limitations_and_next_phase.md
 | [docs/RUNLOG.md](docs/RUNLOG.md) | Week-by-week build log with run instructions and test results |
 | [docs/security_review.md](docs/security_review.md) | OWASP ASVS 5.0 review: controls, tests, known gaps, breach plan |
 | [docs/release_checklist.md](docs/release_checklist.md) | The 18 baseline release requirements: status, evidence, what is open |
+| [docs/product_checklist.md](docs/product_checklist.md) | The 17 product items (profiles, sessions, error tracking, monitoring, CI/CD, staging ...): status, evidence |
 | [docs/deployment.md](docs/deployment.md) | Server with HTTPS, off-site backups, monitoring, updates with rollback |
 | [docs/go_live.md](docs/go_live.md) | Going live: the business's own steps, in order |
 | [docs/meta_setup.md](docs/meta_setup.md) | Meta and WhatsApp setup, webhooks, templates, opt-in |

@@ -63,13 +63,16 @@ _SYSTEMS = (
 )
 
 
+_SCRIPTS = ("python-", "python/", "curl/", "httpx", "okhttp", "wget/", "lead-desk-smoke")
+
+
 def device_label(user_agent: str | None) -> str:
     """'Chrome on Windows', 'Safari on iPhone'; 'Unknown device' when there is nothing to go by."""
     ua = user_agent or ""
     browser = next((name for marker, name in _BROWSERS if marker in ua), "")
     system = next((name for pattern, name in _SYSTEMS if pattern.search(ua)), "")
     if not browser and not system:
-        if ua.startswith(("python-", "curl/", "httpx", "okhttp")):
+        if ua.lower().startswith(_SCRIPTS):
             return "A script or app"
         return "Unknown device"
     if browser and system:

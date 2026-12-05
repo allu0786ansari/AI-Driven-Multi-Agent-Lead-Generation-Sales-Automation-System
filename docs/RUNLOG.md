@@ -2040,7 +2040,12 @@ D-076 to D-084.
   - `Python-urllib` and other script clients are named "A script or app";
   - the first Windows CI run showed long Windows paths pushing a stack trace past the
     8,000-character cap, so its start was cut. Long traces now keep their first quarter and their
-    end.
+    end;
+  - a second Windows run showed the "Your session ended" note missing after a reload. The page
+    had noticed the ended session itself just before the reload and already used the note up. The
+    note now stays until the next sign-in, and the browser test reloads twice;
+  - dependency review needs GitHub's dependency graph, which is off on this repository. The job
+    says so and passes until it is turned on (Settings -> Code security).
 
 ### Run it (Windows, PowerShell)
 

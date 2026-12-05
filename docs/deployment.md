@@ -299,7 +299,8 @@ Without these the CD jobs say "not set up" and pass. CI tests the same script on
 the runner playing the server.
 
 **Dependencies:** Dependabot opens a pull request each week when a dependency has an update or a
-security fix. A scan on Mondays (`.github/workflows/security.yml`) looks for newly published
+security fix. Turn on **Settings -> Code security -> Dependency graph** (and Dependabot alerts) so
+that pull requests are also checked for vulnerable new dependencies. A scan on Mondays (`.github/workflows/security.yml`) looks for newly published
 vulnerabilities even when nobody pushes. A failure emails the repository's owner.
 
 ---

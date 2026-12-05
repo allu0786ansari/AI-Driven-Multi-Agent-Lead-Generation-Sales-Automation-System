@@ -48,13 +48,14 @@ describe("where sign-in returns to", () => {
     serve({});
     const first = wrap(<Login />);
     expect(await screen.findByText(/Your session ended/)).toBeInTheDocument();
-    expect(sessionStorage.getItem("lead-desk:session-ended")).toBeNull(); // a later reload won't repeat it
+    expect(sessionStorage.getItem("lead-desk:session-ended")).toBe("/leads/abc"); // a reload still says so
     first.unmount();
     wrap(<Login />); // mounted again in the same page load: still says so
     expect(await screen.findByText(/Your session ended/)).toBeInTheDocument();
     expect(takeEndedSession()).toBe("/leads/abc");
     clearEndedSession(); // what signing in does
     expect(takeEndedSession()).toBeNull();
+    expect(sessionStorage.getItem("lead-desk:session-ended")).toBeNull();
     expect(screen.getByRole("link", { name: "Forgot your password?" })).toHaveAttribute("href", "/forgot-password");
     expect(screen.getByRole("button", { name: "Show password" })).toBeInTheDocument();
   });

@@ -176,22 +176,26 @@ function rememberSessionEnded(path: string): void {
 }
 
 /** The page the person was on when their session ended (null if it didn't end that way).
- *  Removed from storage (a reload later doesn't show it again) but kept until the next sign-in. */
+ *  Kept until the next sign-in, also across a reload of the sign-in page (Week 14: the page can
+ *  notice the ended session itself just before it is reloaded). */
 export function takeEndedSession(): string | null {
   try {
     const path = sessionStorage.getItem(ENDED);
-    if (path !== null) {
-      sessionStorage.removeItem(ENDED);
-      endedPath = path;
-    }
+    if (path !== null) endedPath = path;
   } catch {
     /* private mode */
   }
   return endedPath;
 }
 
+/** Signing in: the next sign-in page starts without the note. */
 export function clearEndedSession(): void {
   endedPath = null;
+  try {
+    sessionStorage.removeItem(ENDED);
+  } catch {
+    /* private mode */
+  }
 }
 
 /** Only paths inside the dashboard ("/leads/x"), never "//evil.com" or a full URL. */

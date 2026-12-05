@@ -2161,7 +2161,8 @@ copy of production must not keep customers' personal data or be able to message 
     npm audit (moderate and above for shipped code), and Trivy on a fresh image at HIGH and
     CRITICAL. A failure emails the repository owner.
   - **Dependency review** on pull requests: one that adds a dependency with a known high
-    vulnerability fails.
+    vulnerability fails. It needs GitHub's dependency graph (Settings -> Code security); while
+    that is off the job says so and passes.
 
 **Why:** a vulnerability published on a quiet week went unnoticed until the next push. Scanning
 on a schedule and proposing the fix closes that gap.

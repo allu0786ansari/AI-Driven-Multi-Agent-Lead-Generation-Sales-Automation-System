@@ -454,6 +454,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/dependency-review-action@v4
+      - name: Is the dependency graph on? (Settings -> Code security -> Dependency graph)
+        id: graph
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${{ github.repository }}/dependency-graph/sbom" --silent 2>/dev/null; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::The dependency graph is off for this repository, so pull requests are not reviewed for vulnerable new dependencies. Turn it on in Settings -> Code security. The weekly scan and CI's audits still run."
+            echo "on=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.graph.outputs.on == 'true'
+        uses: actions/dependency-review-action@v4
         with:
           fail-on-severity: high

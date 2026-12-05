@@ -682,6 +682,8 @@ test.describe("week 13: accounts by email", () => {
     await page.reload();
     await expect(page).toHaveURL(/\/login/);
     await expect(page.getByText(/Your session ended/)).toBeVisible();
+    await page.reload(); // still says so (Week 14: the page may notice before a reload)
+    await expect(page.getByText(/Your session ended/)).toBeVisible();
     await page.getByLabel(/^Email/).fill(EMAIL);
     await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
     await page.getByRole("button", { name: "Sign in" }).click();

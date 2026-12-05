@@ -13,6 +13,6 @@ bcrypt>=5.0,<6.0
 httpx>=0.28,<1.0
 python-multipart>=0.0.32,<0.1
 # Time zone data (Windows has no built-in IANA database; needed for Asia/Kolkata)
-tzdata>=2025.2
+tzdata>=2026.6
 # Week 11: off-site backups to S3-compatible storage (Backblaze B2, Cloudflare R2, AWS S3, Wasabi, MinIO)
 boto3>=1.40,<2.0

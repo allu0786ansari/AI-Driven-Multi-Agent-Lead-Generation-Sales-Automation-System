@@ -1,10 +1,33 @@
 TECHNICAL IMPLEMENTATION SPECIFICATION
 AI-Driven Multi-Agent Lead Generation & Sales Automation System
 ==================================================================
-Revision 15 - 7 December 2026 (Week 13 build - baseline release
-requirements: accounts by email, password rules, rate limits, error
-handling, privacy notice, screen-size and accessibility tests)
+Revision 16 - 8 December 2026 (Week 14 build - reliable and manageable:
+sessions, profiles, data export and account deletion, admin overview,
+error tracking, performance monitoring, staging, CD, rollback)
 (Companion document to: project_proposal_ai_lead_gen_agent.txt)
+
+
+REVISION 16 NOTES (Week 14 build - see docs/DECISIONS.md D-076 to D-084,
+docs/product_checklist.md)
+----------------------------------------------------------------
+- Section 1: SessionService (user_sessions); ProfileService,
+  erase_account, business_export; ops/tracking.py (Tracker,
+  TrackingHandler); ops/perf.py (Recorder, PerfMiddleware, histograms);
+  APP_ENV=staging; deploy/cd_deploy.sh, deploy/smoke.py,
+  update.py --rollback, scripts/schema.py, scripts/staging_refresh.py;
+  GitHub Actions CD, weekly security scan, Dependabot.
+- Section 3.2: /api/auth/sessions (GET, DELETE {id}, POST end-others);
+  /api/auth/me PATCH adds phone, job_title, theme; GET
+  /api/auth/me/export; POST /api/auth/me/delete; /api/team/{id}/sessions
+  (GET, DELETE one, DELETE all); DELETE /api/team/{id}; GET
+  /api/export/business; GET /api/overview; POST /api/client-errors,
+  /api/client-metrics; /api/system/errors (GET, GET {id}, PATCH {id});
+  GET /api/system/performance; GET /metrics; /api/health adds "commit".
+- Section 4.24 (new): user_sessions, error_groups, error_events,
+  perf_buckets; users.phone, job_title, theme, deleted_at (0014).
+- Section 5: Week 14 done.
+- Section 11: sessions per device, account deletion by anonymising,
+  error tracking and monitoring, staging never live, CD and rollback.
 
 
 REVISION 15 NOTES (Week 13 build - see docs/DECISIONS.md D-070 to D-075,
@@ -338,6 +361,11 @@ Code design (Rev 9):   Layered: app/domain (roles, permissions, Principal,
                        worker /sw.js); Web Push (RFC 8291 aes128gcm, RFC
                        8292 VAPID) as an alert channel; GoLiveCheck;
                        BaselineComparison (D-066 - D-068).
+                       Rev 16: SessionService; ProfileService;
+                       ops/tracking.py, ops/perf.py; staging; CD
+                       (cd.yml, cd_deploy.sh, smoke.py); update.py
+                       --rollback with scripts/schema.py (D-076 -
+                       D-084).
                        Rev 15: domain/email.py; mail/ (outbox,
                        templates, SMTP, test mailbox); AccountService,
                        RateLimiter, RateLimitMiddleware; privacy.py;
@@ -617,6 +645,45 @@ Logging:               Structured JSON logs with a per-lead trace ID;
   Every /api route: 429 with Retry-After over 600 a minute per session
   or address (webhooks 2,400); unexpected errors: 500 {detail,
   trace_id}.
+  Week 14 (Rev 16, D-076 - D-083):
+  GET    /api/auth/sessions -> [{session_id, device, ip, created_at,
+         last_seen_at, expires_at, current}], this device first
+  DELETE /api/auth/sessions/{id} -> {signed_out_here, ended}
+  POST   /api/auth/sessions/end-others -> {ended}
+  PATCH  /api/auth/me {name?, phone?, job_title?, theme?
+         system|light|dark}; "" clears phone / job title. /api/auth/me
+         adds phone, job_title, theme, created_at.
+  GET    /api/auth/me/export -> JSON file (account, alert settings,
+         devices, sessions, sign-ins, what you did, messages you sent,
+         leads you own, credits); 5 an hour; audited
+  POST   /api/auth/me/delete {password, confirm "DELETE"} -> 204;
+         422 for the only active admin
+  Team (team.manage): GET /api/team/{id}/sessions, DELETE
+  /api/team/{id}/sessions/{sid} (204), DELETE /api/team/{id}/sessions
+  -> {ended} (also raises token_version), DELETE /api/team/{id} (204,
+  anonymise). Members add phone, job_title, active_sessions,
+  last_active_at; deleted accounts are not listed.
+  GET    /api/export/business (data.export) -> ZIP of CSV files per
+         table + README; never password hashes, codes, push keys
+  GET    /api/overview (analytics.view) -> {attention[{level, text,
+         link}], leads, today, team[{active_now, last_active_at ...}],
+         alerts_unread, system{status, checks, open_errors,
+         p95_ms_last_hour ...}}
+  POST   /api/client-errors (open) {kind, message, stack,
+         component_stack, page} -> 202 {accepted}
+  POST   /api/client-metrics (open, sendBeacon) {page, vitals{LCP,
+         INP, CLS, FCP, TTFB}} -> 204
+  GET    /api/system/errors?status=open|resolved|ignored|all&source=
+         (system.view) -> {groups[], counts, last_24h}
+  GET    /api/system/errors/{id} -> group + newest 50 events
+  PATCH  /api/system/errors/{id} {status} (settings.manage, audited)
+  GET    /api/system/performance?hours=1-720 (system.view) -> {http,
+         series, routes, jobs, model, vitals[{p75, rating,
+         worst_pages}], queue}
+  GET    /metrics (Bearer METRICS_TOKEN; 404 without one) - Prometheus
+         text: leaddesk_duration_seconds (histogram by kind and name),
+         leaddesk_failures_total, leaddesk_open_errors,
+         leaddesk_queue_pending, leaddesk_up
   GET  /api/system/golive                 (Rev 14, D-067, system.view)
       - {ready, checked_at, counts {ok, warn, bad, skip}, items: [{area,
         key, label, status ok|warn|bad|skip, detail, fix}]}; areas:
@@ -1153,6 +1220,27 @@ BusinessScopedRepository, which applies the filter to every query.
   "push" have the subscription_id as address. The VAPID key pair is in
   system_status ("web_push_vapid"), so it is in backups.
 
+4.24 Operating it (Rev 16, D-076 - D-080, migration 0014)
+  user_sessions: session_id (the token's jti, PK), user_id,
+  business_id, token_version, created_at, last_seen_at (written at most
+  once a minute), expires_at, ip, user_agent, ended_at, ended_reason
+  (signed_out | ended_by_you | ended_by_admin | signed_out_everywhere |
+  account_deleted). Pruned 30 days after ending or expiring.
+  error_groups: group_id, fingerprint (unique; source + type + innermost
+  own frame, or the message without numbers and IDs), source (server |
+  worker | browser), kind, message, location, status (open | resolved
+  | ignored), count, users (JSON, up to 100), first_seen_at,
+  last_seen_at, first_release, last_release, resolved_at, resolved_by,
+  regressed_at.
+  error_events: event_id, group_id, at, trace_id, user_id, release,
+  where (route, job or page), device, detail (stack, masked); newest 50
+  per group, 30 days.
+  perf_buckets: (start, span 60 | 3600, kind http | job | model | vital,
+  name) PK, count, errors, total, maximum, buckets (JSON counts per
+  bound: 5, 10, 25, 50, 100, 250, 500 ms, 1, 2.5, 5, 10, 30, 60, 120 s,
+  more). Minutes kept 2 days, then hours, kept 30 days.
+  users gains phone, job_title, theme (default "system"), deleted_at.
+
 4.23 Accounts by email (Rev 15, D-070 - D-072, migration 0013)
   outbound_emails: email_id, business_id, to_address, purpose, subject,
   body_text, body_html, sensitive, status (queued | sent | logged |
@@ -1331,6 +1419,16 @@ Week 13 - Baseline release requirements           (done, Rev 15)
   - Privacy notice and a customer's copy of their data (D-074)
   - Every page at 8 screen sizes and WCAG 2.2 AA in the browser tests
     (D-075); all 18 requirements in docs/release_checklist.md
+Week 14 - Reliable, manageable, user-friendly     (done, Rev 16)
+  - Profiles: phone, job title, theme (D-076)
+  - Your data, account deletion, the business as a ZIP (D-077)
+  - Signed-in devices, ended one by one or all (D-078)
+  - Error tracking from server, worker and browsers (D-079)
+  - Performance monitoring, alerts, /metrics (D-080)
+  - Admin Overview (D-081); staging from anonymised data (D-082)
+  - CD with smoke tests; rollback that keeps the data (D-083)
+  - Weekly scans, Dependabot, dependency review (D-084); all 17 items
+    in docs/product_checklist.md
 
 
 6. NOTES ON PRODUCTION MIGRATION (kept in sync with proposal Section 6)
@@ -1639,6 +1737,21 @@ Instagram / Facebook
   customer's events stay in order, keyed by their number or ID). Load
   test with a 20 s model: 10 simultaneous customers answered within 3
   minutes at 1, within 1 minute at 4.
+- Sessions (Rev 16, D-078): a token works only while its session row
+  is live (not ended, not expired, current token_version); one device
+  can be signed out without the others.
+- Deleting an account (Rev 16, D-077): anonymise, never delete the row
+  (credits and the hash-chained audit log keep the user ID); sessions,
+  alert settings, push subscriptions, codes removed; leads to the queue.
+- Monitoring (Rev 16, D-079, D-080): capture never touches the database
+  (in-memory queue, written by the worker); stack traces masked; browser
+  reports size-capped and range-checked; /metrics only with a token.
+- Staging (Rev 16, D-082): refuses META_API_MODE=live; noindex; data only
+  from an anonymised backup; the refresh refuses APP_ENV=production.
+- Delivery (Rev 16, D-083, D-084): CD over SSH with a pinned host key,
+  production behind an approval; smoke test then rollback; manual
+  rollback steps the schema back with the newer code's migrations;
+  weekly vulnerability scan and Dependabot.
 - Passwords (Rev 15, D-071): NIST SP 800-63B-4 - 15 to 128 characters
   (NFC), no composition rules or expiry, blocklist (~47,000), runs and
   repeats, the person's email, name or business. Hash "v2:" = bcrypt

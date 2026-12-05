@@ -64,6 +64,9 @@ Guide: [deployment.md](deployment.md).
 4. **Account emails** (invitations, reset codes): SMTP in `backend/.env` plus `EMAIL_FROM`, an
    address on your own domain (deployment.md, "Account emails"). These are sent even while alerts
    are still in test mode.
+5. **Optional, recommended** (Week 14): a staging server and automatic deployments (deployment.md,
+   "Staging" and "CI/CD"), so each new version is tried on yesterday's data, anonymised, before the
+   team gets it. Settings -> Errors and Settings -> Performance need nothing set up.
 
 ## Step 5 - The business in the dashboard (1 hour)
 

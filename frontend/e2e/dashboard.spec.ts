@@ -20,6 +20,10 @@ async function signIn(page: Page) {
   await page.getByLabel(/^Email/).fill(EMAIL);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
+  // Week 14: an admin starts on the Overview; these tests start from the leads.
+  await expect(page).toHaveURL(/\/overview/);
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await page.goto("/leads");
   await expect(page).toHaveURL(/\/leads/);
 }
 
@@ -678,6 +682,8 @@ test.describe("week 13: accounts by email", () => {
     await page.reload();
     await expect(page).toHaveURL(/\/login/);
     await expect(page.getByText(/Your session ended/)).toBeVisible();
+    await page.reload(); // still says so (Week 14: the page may notice before a reload)
+    await expect(page.getByText(/Your session ended/)).toBeVisible();
     await page.getByLabel(/^Email/).fill(EMAIL);
     await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
     await page.getByRole("button", { name: "Sign in" }).click();
@@ -689,5 +695,64 @@ test.describe("week 13: accounts by email", () => {
     await page.getByRole("link", { name: "Privacy notice" }).click();
     await expect(page.getByRole("heading", { name: "Privacy notice" })).toBeVisible();
     await expect(page.getByText(/Data Protection Board of India/)).toBeVisible();
+  });
+});
+
+test.describe("week 14: devices, your data, overview, errors, performance", () => {
+  test("the overview, then your devices: another one signed out from here", async ({ page, browser }) => {
+    await signIn(page);
+    await page.getByRole("navigation", { name: "Main" }).first().getByRole("link", { name: "Overview" }).click();
+    await expect(page.getByText("New leads today")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Team" })).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/week14-overview.png`, fullPage: true });
+
+    // The same person on a phone
+    const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1" })).newPage(); // prettier-ignore
+    await phone.goto("/login");
+    await phone.getByLabel(/^Email/).fill(EMAIL);
+    await phone.getByLabel("Password", { exact: true }).fill(PASSWORD);
+    await phone.getByRole("button", { name: "Sign in" }).click();
+    await expect(phone).toHaveURL(/\/overview/);
+
+    await page.goto("/account");
+    const devices = page.getByRole("list", { name: "Signed-in devices" });
+    await expect(devices.getByText("This device")).toBeVisible();
+    await expect(devices.getByText("Safari on iPhone").first()).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/week14-devices.png`, fullPage: true });
+    await devices.getByRole("button", { name: /Sign out: Safari on iPhone/ }).first().click();
+    await expect(page.getByText("Signed out on that device.")).toBeVisible();
+    await phone.reload();
+    await expect(phone).toHaveURL(/\/login/);
+    await expect(phone.getByText(/Your session ended/)).toBeVisible();
+  });
+
+  test("download my data", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/account");
+    const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download my data" }).click()]);
+    expect(file.suggestedFilename()).toBe("lead-desk-my-data.json");
+  });
+
+  test("a dashboard error shows up grouped on Settings -> Errors", async ({ page }) => {
+    await signIn(page);
+    await page.evaluate(() => {
+      setTimeout(() => {
+        throw new Error("e2e: a deliberate dashboard error");
+      });
+    });
+    await openSettings(page, "Errors");
+    await expect(page.getByText("e2e: a deliberate dashboard error")).toBeVisible({ timeout: 15000 });
+    await page.getByRole("button", { name: /e2e: a deliberate dashboard error/ }).click();
+    await page.getByRole("button", { name: "Mark resolved" }).click();
+    await expect(page.getByText(/Marked resolved/)).toBeVisible();
+  });
+
+  test("performance: response times and the slowest routes", async ({ page }) => {
+    await signIn(page);
+    await openSettings(page, "Performance");
+    await expect(page.getByText("Median answer")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Route" }).getByText(/GET \/api\//).first()).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/week14-performance.png`, fullPage: true });
   });
 });

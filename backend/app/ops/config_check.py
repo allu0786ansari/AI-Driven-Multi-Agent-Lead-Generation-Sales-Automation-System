@@ -72,6 +72,17 @@ def findings(s: Settings) -> list[Finding]:
             validate_email(parseaddr(sender)[1])
         except EmailProblem as exc:
             error("EMAIL_FROM", f"EMAIL_FROM is not a valid address ({exc}).")
+    # Week 14 (D-082): staging holds a copy of real data (anonymised) and must never message anyone.
+    if s.app_env == "staging" and s.meta_api_mode == "live":
+        error(
+            "META_API_MODE",
+            "APP_ENV=staging must run with META_API_MODE=fake: a staging copy never sends real messages.",
+        )
+    if s.app_env == "staging" and s.offsite_backup and s.offsite_backup != "off":
+        warning(
+            "OFFSITE_BACKUP",
+            "Staging copies its backups off the machine too; use a different place from production's.",
+        )
     if s.test_mailbox and s.app_env == "production":
         error(
             "TEST_MAILBOX",

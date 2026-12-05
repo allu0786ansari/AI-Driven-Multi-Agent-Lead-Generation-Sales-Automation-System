@@ -32,6 +32,7 @@ from app.mail.outbox import deliver_queued
 from app.messaging.outbox import deliver_pending
 from app.meta_feedback import deliver_meta_events
 from app.nurture.agent import run_nurture
+from app.ops import perf
 from app.router.dispatcher import dispatch
 from app.services.audit_chain import seal_all
 from app.services.auth import AuthService
@@ -85,6 +86,12 @@ def _process_one(event_id: str) -> str:
         if event is None:
             return "missing"
         token = trace_id_var.set(event.trace_id)
+        # Week 14 (D-080): how long it waited, and how long handling it takes
+        perf.RECORDER.observe(
+            "job", "queue wait", max(0.0, (utcnow() - event.received_at).total_seconds() * 1000)
+        )
+        started = time.perf_counter()
+        failed = False
         # The attempt was counted when the event was claimed, so this transaction writes nothing
         # until the handler does; a handler may commit its work so far before calling the model
         # (checkpoint, D-055). A failure rolls back what came after the last checkpoint.
@@ -107,12 +114,16 @@ def _process_one(event_id: str) -> str:
                 delay = settings.worker_backoff_base_seconds * (2 ** (event.attempts - 1))
                 event.next_attempt_at = utcnow() + timedelta(seconds=delay)
             event.error = f"{type(exc).__name__}: {exc}"[:2000]
+            failed = True
             log.exception(
                 "event handler failed",
                 extra={"event_type": event.event_type, "attempt": event.attempts, "status": event.status},
             )
         finally:
             trace_id_var.reset(token)
+            perf.RECORDER.observe(
+                "job", f"event {event.event_type}", (time.perf_counter() - started) * 1000, error=failed
+            )
         return event.status
 
 
@@ -207,9 +218,12 @@ def run_once() -> dict[str, int]:
         merge(alerts, deliver_notifications())
 
     counts = process_pending(after_each=send_now)
-    send_now()
-    feedback = deliver_meta_events()
-    mails = deliver_queued()  # Week 13: invitations, reset codes, notices
+    with perf.timed("job", "deliveries"):
+        send_now()
+    with perf.timed("job", "meta feedback"):
+        feedback = deliver_meta_events()
+    with perf.timed("job", "account emails"):
+        mails = deliver_queued()  # Week 13: invitations, reset codes, notices
     return {
         **{f"email_{k}": v for k, v in mails.items()},
         **{f"meta_{k}": v for k, v in feedback.items() if k != "skipped"},

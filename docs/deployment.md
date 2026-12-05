@@ -71,6 +71,7 @@ dashboard lists what is still missing under "Before real customers use it".
 | `OFFSITE_BACKUP`, `S3_*` | Encrypted backups off the server | below |
 | `HEALTHCHECK_PING_URL` | Someone is told when it stops | below |
 | `SMTP_*`, `EMAIL_FROM` | Invitations and password-reset codes | below, "Account emails" |
+| `METRICS_TOKEN` (optional) | Prometheus / Grafana can read `/metrics` | below, "Knowing when it stops" |
 
 Then apply them:
 ```bash
@@ -185,9 +186,18 @@ firewall must allow outgoing https (it does by default).
    - 5 or more errors in 15 minutes (`ERROR_ALERT_THRESHOLD`);
    - the audit log was changed outside the dashboard;
    - the weekly audit fingerprint.
+   - (Week 14) a new kind of error, or a resolved one that came back;
+   - (Week 14) the dashboard answering slowly (`PERF_SLOW_MS`, default 2 s for 95% of answers over
+     10 minutes) or customers' messages waiting (`QUEUE_ALERT_MINUTES`, default 5).
 3. **Settings -> System**: every check in plain words, what is not set up yet, and the newest errors.
+   **Settings -> Errors** (Week 14): every error from the server, the background work and people's
+   browsers, grouped, with who it affected; mark them resolved or ignored. **Settings ->
+   Performance**: response times, the slowest routes, the AI model's speed and page loads.
 4. **`/api/health`** answers 503 when the server cannot work (no database, or background work stuck
-   for 3 minutes). An external HTTP monitor can watch it too.
+   for 3 minutes). An external HTTP monitor can watch it too. It also says which commit runs.
+5. **Prometheus / Grafana** (optional, Week 14): set `METRICS_TOKEN` in backend/.env and point the
+   scraper at `https://<your address>/metrics` with `Authorization: Bearer <token>`. Response
+   time histograms by route, worker steps and model calls, failures, open errors, the queue.
 
 ---
 
@@ -208,6 +218,17 @@ from just before the update**, and starts the previous version again.
 
 `--ref v0.12.0` updates to a specific version; `--dry-run` shows the steps without doing them.
 
+**Roll back later** (Week 14): a problem found hours or days after an update.
+```bash
+python3 deploy/update.py --history     # the updates and rollbacks done here
+python3 deploy/update.py --rollback    # back to the version before the last update
+```
+It backs up, builds the previous version while this one serves, stops the app, steps the database
+back to the previous version's schema (with this version's own migrations), and starts the
+previous version. **What was written since the update is kept** (only what the newer version
+alone stored is lost: its new tables or columns). If it fails, this version and the backup are put
+back. Each `--rollback` goes one update further back. Works for updates made with Week 14 or later.
+
 **Restore by hand** (exit 3, or to go back to an older backup):
 ```bash
 C="docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env"
@@ -216,6 +237,71 @@ $C stop app
 $C run --rm --no-deps app python -m scripts.backup restore app-20261205-101500.db --yes
 $C up -d app
 ```
+
+---
+
+## Staging (Week 14)
+
+A second, small server where each new version runs first, with the business's data anonymised.
+Nothing there reaches a customer: it refuses to start with `META_API_MODE=live`, shows a yellow
+"Staging" banner on every screen, and asks search engines not to list it.
+
+1. **Server and address:** the same as step A.1-A.2, smaller (2 GB RAM), e.g.
+   `staging.desk.yourshop.in`.
+2. **Install:** `sudo STAGING=1 bash deploy/install.sh` (it writes `APP_ENV=staging` and
+   `META_API_MODE=fake`).
+3. **Fill it with yesterday's production data, anonymised.** Copy a backup over: a file from
+   production's `/data/backups`, or an encrypted off-site copy with production's
+   `BACKUP_ENCRYPTION_KEY`.
+   ```bash
+   C="docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env"
+   $C stop app
+   $C run --rm -v ~/import:/import -e PROD_BACKUP_ENCRYPTION_KEY app \
+     python -m scripts.staging_refresh /import/app-20261208-020000.db.enc --password 'a staging passphrase' --restore
+   $C start app
+   ```
+   Customers become "Customer 1, 2, ...", with numbers `+910000000001` and their messages
+   replaced by their length. Raw webhooks, emails, sessions, push and Telegram details are
+   removed, and the audit log starts empty. Everyone signs in with their own email and the staging
+   password.
+4. **Use it:** the CD workflow (below) deploys every change on main here first.
+
+---
+
+## CI/CD (Week 14)
+
+`.github/workflows/cd.yml` deploys by itself:
+- **Staging:** every push to main, after CI passes.
+- **Production:** by hand. Actions -> CD -> Run workflow, with a commit or tag that passed staging.
+  A reviewer of the "production" environment must approve.
+
+Each deployment runs `deploy/update.py` on the server over SSH (backup, build, health check,
+automatic rollback). Then `deploy/smoke.py` checks the public address from GitHub: health, that
+the new commit is the one running, the dashboard and its security headers, and optionally a real
+sign-in. If the smoke test fails, it runs `update.py --rollback`.
+
+**Set up, once per server:**
+1. On the server, a deploy key for the user that owns `~/lead-desk` (in the `docker` group):
+   ```bash
+   ssh-keygen -t ed25519 -N "" -f deploy_key && cat deploy_key.pub >> ~/.ssh/authorized_keys
+   ssh-keyscan -H staging.desk.yourshop.in      # the line for DEPLOY_KNOWN_HOSTS
+   ```
+2. In GitHub: Settings -> Environments -> **staging** (and **production**):
+   - **Secrets:** `DEPLOY_SSH_KEY` (the content of `deploy_key`, then delete that file),
+     `DEPLOY_KNOWN_HOSTS`, and optionally `SMOKE_PASSWORD`.
+   - **Variables:** `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_URL` (`https://...`), and optionally
+     `DEPLOY_DIR` (default `lead-desk`), `DEPLOY_PORT` and `SMOKE_EMAIL`.
+   - **production only:** "Required reviewers": add yourself.
+3. The server's checkout must be able to `git fetch` the repository (it is public; a private copy
+   needs a read-only deploy key on GitHub).
+
+Without these the CD jobs say "not set up" and pass. CI tests the same script on every push, with
+the runner playing the server.
+
+**Dependencies:** Dependabot opens a pull request each week when a dependency has an update or a
+security fix. Turn on **Settings -> Code security -> Dependency graph** (and Dependabot alerts) so
+that pull requests are also checked for vulnerable new dependencies. A scan on Mondays (`.github/workflows/security.yml`) looks for newly published
+vulnerabilities even when nobody pushes. A failure emails the repository's owner.
 
 ---
 

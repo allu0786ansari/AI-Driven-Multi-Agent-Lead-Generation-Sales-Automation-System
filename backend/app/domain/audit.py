@@ -40,6 +40,16 @@ class AuditAction(StrEnum):
     PROFILE_CHANGED = "auth.profile_changed"  # own name
     EMAIL_VERIFIED = "auth.email_verified"  # confirmed an address that was never proven
     LEAD_EXPORTED = "lead.exported"  # a copy of a customer's data was downloaded (right of access)
+    # Week 14: sessions (D-078), profile and accounts (D-076, D-077), error tracking (D-079)
+    SESSION_ENDED = "auth.session_ended"  # signed out one of your own devices
+    OTHER_SESSIONS_ENDED = "auth.other_sessions_ended"  # every device but this one
+    SESSION_ENDED_BY_ADMIN = "team.session_ended"
+    SESSIONS_ENDED_BY_ADMIN = "team.sessions_ended"  # all of someone's devices
+    MY_DATA_EXPORTED = "auth.data_exported"  # a person downloaded the data held about them
+    ACCOUNT_DELETED = "auth.account_deleted"  # a person deleted their own account
+    USER_DELETED = "team.user_deleted"  # an admin deleted someone's account
+    BUSINESS_EXPORTED = "settings.business_exported"  # all the business's data, as a ZIP
+    ERROR_STATUS_CHANGED = "system.error_status"  # an error marked resolved, ignored or reopened
 
 
 # ------------------------------------------------------------ Week 10: reading the log
@@ -53,6 +63,7 @@ CATEGORIES: dict[str, tuple[str, str]] = {
     "leads": ("Leads", "lead."),
     "alerts": ("Alerts", "alerts."),
     "follow_ups": ("Follow-ups", "nurture."),
+    "system": ("System", "system."),
 }
 
 LABELS: dict[str, str] = {
@@ -87,8 +98,18 @@ LABELS: dict[str, str] = {
     AuditAction.PROFILE_CHANGED: "Changed own name",
     AuditAction.EMAIL_VERIFIED: "Email confirmed",
     AuditAction.LEAD_EXPORTED: "Customer data downloaded",
+    AuditAction.SESSION_ENDED: "Signed out a device",
+    AuditAction.OTHER_SESSIONS_ENDED: "Signed out other devices",
+    AuditAction.SESSION_ENDED_BY_ADMIN: "Device signed out by an admin",
+    AuditAction.SESSIONS_ENDED_BY_ADMIN: "All devices signed out by an admin",
+    AuditAction.MY_DATA_EXPORTED: "Own data downloaded",
+    AuditAction.ACCOUNT_DELETED: "Own account deleted",
+    AuditAction.USER_DELETED: "Account deleted",
+    AuditAction.BUSINESS_EXPORTED: "All business data exported",
+    AuditAction.ERROR_STATUS_CHANGED: "Error status changed",
 }
 
+_PROFILE_FIELD = {"name": "name", "phone": "phone", "job_title": "job title", "theme": "theme"}
 _FIELD = {"max_open_leads": "open-lead limit", "name": "name", "role": "role", "email_address": "email"}
 
 
@@ -219,7 +240,31 @@ def describe(
     if action == AuditAction.EMAIL_VERIFIED:
         return f"{actor} confirmed their email {d.get('email', '')}".rstrip()
     if action == AuditAction.PROFILE_CHANGED:
+        if "changes" in d:  # Week 14: several profile fields
+            parts = [
+                f"{_PROFILE_FIELD.get(k, k)} {_value(v.get('old'))} → {_value(v.get('new'))}"
+                for k, v in d["changes"].items()
+            ]
+            return f"{actor} changed their profile: " + "; ".join(parts)
         return f"{actor} changed their name: {_value(d.get('old'))} → {_value(d.get('new'))}"
+    if action == AuditAction.SESSION_ENDED:
+        return f"{actor} signed out {d.get('device', 'a device')}"
+    if action == AuditAction.OTHER_SESSIONS_ENDED:
+        return f"{actor} signed out {d.get('count', 'all')} other device(s)"
+    if action == AuditAction.SESSION_ENDED_BY_ADMIN:
+        return f"{actor} signed {who} out of {d.get('device', 'a device')}"
+    if action == AuditAction.SESSIONS_ENDED_BY_ADMIN:
+        return f"{actor} signed {who} out on all their devices"
+    if action == AuditAction.MY_DATA_EXPORTED:
+        return f"{actor} downloaded the data held about them"
+    if action == AuditAction.ACCOUNT_DELETED:
+        return f"{actor} deleted their own account"
+    if action == AuditAction.USER_DELETED:
+        return f"{actor} deleted the account of {d.get('name') or who}"
+    if action == AuditAction.BUSINESS_EXPORTED:
+        return f"{actor} exported all the business's data"
+    if action == AuditAction.ERROR_STATUS_CHANGED:
+        return f"{actor} marked an error as {d.get('status', '?')}: {d.get('message', '')}".rstrip(": ")
     if action == AuditAction.NURTURE_RUN:
         return f"{actor} ran follow-ups now: {d.get('sent', 0)} sent"
     return f"{actor}: {action}"

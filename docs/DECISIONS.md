@@ -1885,3 +1885,284 @@ Form errors show on the field (`aria-invalid`, `aria-describedby`).
 where a one-off look wouldn't.
 
 **Docs updated:** release_checklist.md, RUNLOG Week 13.
+
+---
+
+## D-076 - 2026-12-08 - Week 14 - A profile of your own: phone, job title, theme
+
+**Decision:**
+- **On the You page, everyone can change:**
+  - name;
+  - phone (optional, stored in international form, e.g. "+919876543210");
+  - job title (optional, letters, digits and common punctuation only);
+  - theme: like this device, light or dark.
+- **The theme is saved on the account,** so it follows the person to every phone and computer.
+  It is also remembered in the browser, so the page never flashes the wrong colours while
+  loading. Dark and light are the same token sets as before; `data-theme` on `<html>` overrides
+  the device's setting.
+- **Admins see** phone and job title on the Team page.
+- **Every change is audited** with the old and new values.
+- **Unchanged on purpose:** the email still changes only through two codes (D-072), and the
+  role only by an admin.
+
+**Why:** the request listed user profile management. Name and email existed (Week 13). The
+person's own contact details and display preference were missing.
+
+---
+
+## D-077 - 2026-12-08 - Week 14 - Your data, deleting an account, the business's data as a ZIP
+
+**Decision:**
+- **Download my data** (everyone, You page) is one JSON file with:
+  - the account and alert settings;
+  - devices and sessions, and sign-in attempts;
+  - everything the person did (from the audit log), and what admins did to their account;
+  - the messages they sent, the leads they own (IDs and status) and their credits.
+
+  Customers' details are the business's records and are left out. It is audited and limited to
+  5 an hour.
+- **Delete my account** (You page) needs the password and the word DELETE. An admin can delete
+  someone else's account from the Team page. Either way:
+  - the row stays, anonymised: name "Deleted user", email `deleted-<id>@deleted.invalid`, no
+    password, phone, job title or link code;
+  - every session, alert setting, phone for push and pending code is removed;
+  - their open leads go back to the queue;
+  - the old address gets an email saying so;
+  - the email address is free to be used again.
+
+  The only active admin can't be deleted, the same rule as deactivating.
+- **What stays:** credits, assignments and the audit log keep the user ID, so reports still add
+  up and the history stays complete. The audit log's earlier entries are hash-chained (D-054)
+  and are not rewritten: the log is the business's record of who did what.
+- **Export data** (Settings, admins, new permission `data.export`):
+  - every table of the business as CSV in one ZIP: leads, messages, consent, activity,
+    assignments, credits, products, team, settings, audit log, alerts, Meta events, and a
+    README;
+  - never password hashes, codes or push keys; never another business's rows;
+  - audited, 5 an hour.
+
+**Why:**
+- The checklist asked for account deletion and data export.
+- DPDP gives the person the right to access and erasure of their own data.
+- A business must be able to take its data elsewhere (no lock-in).
+- Deleting the row would break the credit ledger and the audit chain, so the row is anonymised
+  instead.
+
+---
+
+## D-078 - 2026-12-08 - Week 14 - Signed-in devices you can see and end
+
+**Decision:**
+- **Every sign-in is a session,** recorded in `user_sessions`:
+  - the token's `jti` is the session ID;
+  - the row keeps the address, the browser (shown as "Chrome on Windows"), when it started and
+    when it was last used.
+- **A token works only while its session is live:**
+  - not ended;
+  - not expired;
+  - issued under the current `token_version`, so a password change, reset, change of email or
+    "sign out everywhere" ends them all at once, as before.
+- **"Last used" is written at most once a minute.**
+- **The You page lists your devices** (this one first). You can sign out any one, or all the
+  others.
+- **Admins see** each person's device count and last activity on the Team page, and can sign
+  them out of one device or every device. Each of these is audited.
+- **Older tokens:** a token from before Week 14 gets a row the first time it is used ("Unknown
+  device"), so it can be listed and ended too.
+- **Pruning:** ended and expired sessions are pruned after 30 days.
+
+**Why:**
+- Before, the only choices were signing out here or everywhere.
+- A lost phone or a shared shop computer needs "sign out that one device", and the person needs
+  to see where they are signed in (OWASP ASVS V7.4).
+
+---
+
+## D-079 - 2026-12-08 - Week 14 - Errors tracked in one place, grouped, with alerts
+
+**Decision:**
+- **Where errors come from:** the server tracks its own errors, the background worker's and
+  people's dashboards'. There is no outside service: customer data stays on the server, and
+  nothing more to pay for or sign up to.
+- **Server and worker:**
+  - every unexpected 500 is captured with its route, the person and the trace ID;
+  - so is every error the code logs;
+  - stack traces are kept with personal data masked.
+- **Dashboard:**
+  - uncaught errors, unhandled promise rejections and crashes caught by the error boundary are
+    posted to `/api/client-errors` (open without signing in: the sign-in pages can fail too);
+  - the page path has IDs replaced;
+  - each error is sent once per page load, at most 20;
+  - browser-extension noise is dropped.
+- **Grouping:** by a fingerprint of source + type + the innermost frame of our own code (no line
+  numbers, so an unrelated edit doesn't split a group), or the message with numbers and IDs
+  taken out. A group keeps:
+  - its count and first and last seen;
+  - up to 100 people affected;
+  - its first and last version;
+  - the newest 50 occurrences, kept 30 days.
+- **Settings -> Errors:**
+  - open, resolved or ignored;
+  - a resolved error that happens again reopens as "Came back";
+  - a new kind of error, or one that came back, alerts the admins (once a day per kind);
+  - ignored ones never alert.
+- **Capture never touches the database.** Occurrences wait in memory (at most 500) and the worker
+  writes them every 15 seconds, so errors about the database itself are still recorded once it
+  is back.
+
+**Why:**
+- The checklist asked for centralized error tracking.
+- The Week 11 "newest errors" list was only in memory, ungrouped, lost on restart, and had
+  nothing from browsers.
+
+---
+
+## D-080 - 2026-12-08 - Week 14 - Performance monitoring, with alerts and a Prometheus feed
+
+**Decision:**
+- **What is timed:**
+  - every API and webhook request, by its route pattern;
+  - each worker step: each event handled, how long events waited in the queue, delivery rounds
+    and ops jobs;
+  - each AI model call;
+  - page loads in people's browsers (Core Web Vitals: LCP, INP, CLS, FCP and TTFB), measured
+    with PerformanceObserver and sent once when the page is hidden. This uses no new library.
+- **Storage:** measurements are added up in memory per minute (a histogram with fixed bounds) and
+  written by the worker every 15 seconds to `perf_buckets`. Minute rows are kept 2 days, then
+  rolled up into hours and kept 30 days.
+- **Settings -> Performance shows:**
+  - requests, median, p95 and failures, with a chart;
+  - the slowest routes;
+  - worker steps and model calls;
+  - page loads at the 75th percentile with Google's good / needs improvement / poor ratings;
+  - the queue.
+- **Alerts to the admins:**
+  - when the API's p95 over 10 minutes exceeds PERF_SLOW_MS (2 s), with at least 30 requests;
+  - when a customer's message waits longer than QUEUE_ALERT_MINUTES (5).
+
+  Each is sent at most once an hour.
+- **`/metrics`:** the same figures in Prometheus format, for Grafana or another monitoring
+  system. It answers only with `METRICS_TOKEN`, and is off (404) without one.
+
+**Why:**
+- The checklist asked for performance monitoring.
+- The load test (Week 11) showed the model's speed decides how fast customers are answered;
+  this makes it visible every day, not only in a test.
+- Percentiles from fixed buckets are exact to the bucket and cost a few rows a minute.
+
+---
+
+## D-081 - 2026-12-08 - Week 14 - An Overview page for admins
+
+**Decision:**
+- **Admins now start on Overview,** a new first page in the menu.
+- **Top: what needs attention now, in plain sentences, each linking to its page:**
+  - leads waiting for an owner for over an hour;
+  - hot leads not yet answered by a person;
+  - salespeople at their limit;
+  - new kinds of error;
+  - slow answers;
+  - failing system checks.
+- **Below:**
+  - today's numbers;
+  - the team, with who is active now (from the sessions);
+  - the system: health, open errors, speed in the last hour, unread alerts.
+- **Updates:** every 30 seconds.
+- **Salespeople** still start on their leads.
+
+**Why:**
+- "Admin dashboard" on the checklist.
+- The admin pages existed (Settings, Team, Analytics, Performance, Audit, System), but there was
+  no single place answering "is anything wrong right now?"
+
+---
+
+## D-082 - 2026-12-08 - Week 14 - A staging environment
+
+**Decision:**
+- **`APP_ENV=staging`:** a copy for trying a version before the team gets it.
+  - **Like production:** the same safety checks at start-up, no developer conveniences.
+  - **Different:**
+    - a yellow "Staging" banner on every screen;
+    - `X-Robots-Tag: noindex`;
+    - it refuses to start with `META_API_MODE=live`, so it never messages anyone;
+    - the test mailbox is off unless asked for (TEST_MAILBOX).
+- **Set up:** its own small server and domain, with `sudo STAGING=1 bash deploy/install.sh`. The
+  compose file takes APP_ENV from deploy/.env.
+- **Real data, anonymised:** `python -m scripts.staging_refresh BACKUP --password X [--restore]`
+  turns a production backup (or encrypted off-site copy) into a staging database:
+  - customers' names, numbers, emails, platform IDs, summaries and message texts are replaced;
+  - raw webhooks, alert texts, emails, sessions, codes, push subscriptions and Telegram IDs are
+    removed;
+  - the audit log is emptied (it names customers);
+  - every account gets the staging password.
+
+  It refuses to run on production.
+- **Deployment:** the CD workflow deploys every push to main to staging first.
+
+**Why:** a change tried only on a developer's PC with demo data misses what real data does. A
+copy of production must not keep customers' personal data or be able to message them.
+
+---
+
+## D-083 - 2026-12-08 - Week 14 - Continuous delivery, and a manual rollback that keeps the data
+
+**Decision:**
+- **`.github/workflows/cd.yml`:**
+  - after CI passes on main, the commit is deployed to staging;
+  - production is deployed by hand (Run workflow, a commit or tag), after a reviewer of the
+    "production" GitHub environment approves;
+  - both run `deploy/cd_deploy.sh`.
+- **`deploy/cd_deploy.sh`:**
+  - SSH to the server (a deploy key, a pinned host key) and run `deploy/update.py --ref <commit>`,
+    which backs up, builds, swaps, checks health and rolls back by itself;
+  - then, from the runner, `deploy/smoke.py`:
+    - health, and the commit really running (the image now records it: `GIT_COMMIT`,
+      `/api/health` "commit");
+    - the dashboard and its security headers, the sign-in page;
+    - optionally a real sign-in;
+  - if the smoke test fails, `update.py --rollback` and fail.
+- **Without secrets:** the jobs say "not set up" and pass.
+- **`update.py --rollback`:** for a problem found hours or days after an update.
+  - **Steps:**
+    1. back up;
+    2. build the previous version while the current one runs;
+    3. stop the app and step the database schema back with the newer code
+       (`scripts/schema.py downgrade`; only that code knows its own migrations);
+    4. start the previous version and wait for healthy.
+
+    If any step fails, the newer version and the backup from step 1 are put back.
+  - **Data:** data written since the update is kept, except what only the newer version stored.
+  - **History:** each update and rollback is recorded in `deploy/.deploy-history.json`, and each
+    rollback goes one update further back. `--history` lists them.
+- **CI tests all of it:** the deploy job now plays the server.
+  - sshd on the runner, and a deployment through `cd_deploy.sh` of a version with its own
+    migration, smoke-tested;
+  - then `--rollback`: the migration's table is gone, a product written after the update is
+    still there, the old commit runs;
+  - then the staging refresh from a real backup.
+
+**Why:**
+- The checklist asked for a CI/CD pipeline and deployment rollback.
+- Rollback existed only inside an update (Week 11), and restored the pre-update database, which
+  loses anything written since. That is right in the first minutes, wrong a day later.
+
+---
+
+## D-084 - 2026-12-08 - Week 14 - Vulnerability scanning between pushes
+
+**Decision:**
+- **On every push (since Week 11):** pip-audit, npm audit and Trivy in CI.
+- **Added:**
+  - **Dependabot** (`.github/dependabot.yml`): weekly pull requests for Python, npm and the
+    Docker base images (minor and patch grouped), and monthly for GitHub Actions. Each goes
+    through the full CI.
+  - **A weekly scan** (`.github/workflows/security.yml`, Mondays): pip-audit on both lock files,
+    npm audit (moderate and above for shipped code), and Trivy on a fresh image at HIGH and
+    CRITICAL. A failure emails the repository owner.
+  - **Dependency review** on pull requests: one that adds a dependency with a known high
+    vulnerability fails. It needs GitHub's dependency graph (Settings -> Code security); while
+    that is off the job says so and passes.
+
+**Why:** a vulnerability published on a quiet week went unnoticed until the next push. Scanning
+on a schedule and proposing the fix closes that gap.

@@ -274,6 +274,14 @@ class TeamService:
 
     # ------------------------------------------------------------------ rules
 
+    def delete(self, user_id: str) -> None:
+        """Delete someone's account (Week 14, D-077): anonymised, signed out, leads to the queue."""
+        from app.services.profile import erase_account
+
+        user = self._users.get_or_raise(user_id)
+        self._not_yourself(user, "delete your own account here - use the You page")
+        erase_account(self._session, user, self._principal, by_admin=True, ip=self._ip)
+
     def _not_yourself(self, user: User, what: str) -> None:
         if user.user_id == self._principal.user_id:
             raise RuleViolation(f"You can't {what}. Ask another admin.")

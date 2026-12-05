@@ -15,6 +15,9 @@
 #   5. Creates the first admin account if there is none.
 #
 # DRY_RUN=1 prints the commands that change the system instead of running them.
+# STAGING=1 sets up a staging copy instead (Week 14, D-082): APP_ENV=staging, test mode for
+# Meta, a "Staging" banner, hidden from search engines. Use its own server and domain
+# (e.g. staging.desk.yourshop.in), then fill it with: python -m scripts.staging_refresh
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -88,6 +91,7 @@ if [ ! -f deploy/.env ]; then
   cp deploy/.env.example deploy/.env
   set_env deploy/.env DOMAIN "$domain"
   set_env deploy/.env ACME_EMAIL "$email"
+  if [ -n "${STAGING:-}" ]; then set_env deploy/.env APP_ENV staging; fi
   echo "  wrote deploy/.env"
 else
   echo "  deploy/.env exists - kept"
@@ -95,7 +99,12 @@ fi
 domain=$(grep '^DOMAIN=' deploy/.env | cut -d= -f2-)
 if [ ! -f backend/.env ]; then
   cp backend/.env.example backend/.env
-  set_env backend/.env APP_ENV production
+  if [ -n "${STAGING:-}" ]; then
+    set_env backend/.env APP_ENV staging
+    set_env backend/.env META_API_MODE fake  # a staging copy never messages anyone
+  else
+    set_env backend/.env APP_ENV production
+  fi
   set_env backend/.env JWT_SECRET "$(random)"
   set_env backend/.env META_VERIFY_TOKEN "$(random)"
   set_env backend/.env DASHBOARD_URL "https://${domain}"

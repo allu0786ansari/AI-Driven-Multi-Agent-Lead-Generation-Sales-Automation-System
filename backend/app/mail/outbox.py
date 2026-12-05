@@ -56,7 +56,8 @@ def mailbox_enabled(settings: Settings | None = None) -> bool:
         return False  # real customers: never show codes to whoever opens a page
     if s.test_mailbox is not None:
         return s.test_mailbox
-    return s.app_env != "production" and not email_live(s)
+    # Week 14: on by default only on a developer's PC; staging must ask for it (TEST_MAILBOX=true)
+    return s.app_env in ("development", "test") and not email_live(s)
 
 
 def queue(session: Session, email: Email, *, to: str, business_id: str | None) -> OutboundEmail:

@@ -60,6 +60,9 @@ LIMITS = {
     "send:user": (10, timedelta(hours=1)),  # invitations / reset codes an admin sends one person
     "email_change:user": (5, timedelta(hours=1)),
     "check:ip": (300, timedelta(minutes=15)),  # the live password check while typing
+    "export:user": (5, timedelta(hours=1)),  # Week 14: your data / the business's data
+    "delete:user": (5, timedelta(hours=1)),  # Week 14: wrong passwords when deleting your account
+    "client:ip": (120, timedelta(minutes=1)),  # Week 14: browser error and speed reports
 }
 
 GENERIC_FORGOT = (

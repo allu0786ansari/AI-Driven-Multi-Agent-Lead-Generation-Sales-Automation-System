@@ -169,6 +169,25 @@ request ──> AccountService ──> user_tokens (hash)  ┐ one transaction
 worker  ──> deliver_queued() ──> SMTP  (or "logged" for /mailbox)
 ```
 
+## Operating it (Week 14)
+
+| Piece | What it does |
+|---|---|
+| `SessionService` (`services/sessions.py`) | One row per signed-in device; the token's `jti` is the session; checked on every request, "last used" at most once a minute (D-078). |
+| `ProfileService`, `erase_account`, `business_export` (`services/profile.py`) | Profile fields, your data as JSON, deleting an account (anonymised), the business as a ZIP (D-076, D-077). |
+| `Tracker` + `TrackingHandler` (`ops/tracking.py`) | Errors from requests, logs and browsers, queued in memory, grouped by fingerprint into `error_groups` / `error_events` by the worker (D-079). |
+| `Recorder`, `PerfMiddleware`, `timed` (`ops/perf.py`, `api/monitoring.py`) | Histograms per minute for requests, worker steps, model calls and page loads; `perf_buckets`, rolled up hourly; `/metrics` (D-080). |
+| `/api/overview` (`api/overview.py`) | The admin's Overview in one request (D-081). |
+| `deploy/update.py`, `deploy/cd_deploy.sh`, `deploy/smoke.py`, `scripts/schema.py`, `scripts/staging_refresh.py` | Deploy, check, roll back with the schema stepped back, and the anonymised staging copy (D-082, D-083). |
+
+```
+request ─> PerfMiddleware ─> route ─(500)─> TRACKER.capture_exception
+                │                             │
+                └─> RECORDER.observe          │   log.error(...) ─> TrackingHandler ─┘
+worker (every 15 s): record_monitoring() ─> perf_buckets, error_groups/events ─> system_alert()
+browser: window.onerror / ErrorBoundary ─> /api/client-errors;  PerformanceObserver ─> /api/client-metrics
+```
+
 ## Still function-style, on purpose (review, Week 10)
 
 | Module | Why it stays as functions |
@@ -196,5 +215,6 @@ interchangeable versions of one of them (for example a second nurture strategy).
 | 11 (done) | Operations as classes: `SystemHealth`, `OffsiteTarget`, `OpsJobs`, `RetentionPolicy` (above) |
 | 12 (done) | `GoLiveCheck`, push as an `AlertSender` with `PushDevices`, `BaselineComparison` as an analytics `Section` |
 | 13 (done) | `AccountService`, `RateLimiter`, `RateLimitMiddleware`, account emails as `Email` templates through a queue; email and password rules in one place each (above) |
+| 14 (done) | `SessionService`, `ProfileService`, `Tracker`, `Recorder`; deployment as small scripts with one job each (above) |
 
 Older modules keep working while this happens; they move when a week's feature touches them.

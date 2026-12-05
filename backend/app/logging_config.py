@@ -99,6 +99,7 @@ def configure_logging(level: str = "INFO", json_output: bool = True, log_file: s
     from pathlib import Path
 
     from app.ops.errors import RECENT_ERRORS
+    from app.ops.tracking import TrackingHandler
 
     utf8_output()
 
@@ -109,7 +110,7 @@ def configure_logging(level: str = "INFO", json_output: bool = True, log_file: s
     )
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(formatter)
-    handlers: list[logging.Handler] = [handler, RECENT_ERRORS]
+    handlers: list[logging.Handler] = [handler, RECENT_ERRORS, TrackingHandler()]  # Week 14
     if log_file:
         Path(log_file).parent.mkdir(parents=True, exist_ok=True)
         to_file = RotatingFileHandler(log_file, maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8")

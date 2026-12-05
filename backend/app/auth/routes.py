@@ -4,13 +4,13 @@ email and name, the password check for the dashboard's forms."""
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field
 
-from app.auth.deps import Db, SignedInUser, client_ip, oauth2_scheme
+from app.auth.deps import CurrentToken, Db, SignedInUser, auth_service, client_ip, oauth2_scheme
 from app.auth.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, password_problems
 from app.config import get_settings
 from app.db.models import User
@@ -18,6 +18,8 @@ from app.domain.email import EmailAddress
 from app.domain.roles import ROLE_LABELS, permissions_of
 from app.services.accounts import AccountService, RateLimiter
 from app.services.auth import AuthService, SignedIn, principal_of
+from app.services.profile import ProfileService
+from app.services.sessions import SessionService
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -45,6 +47,11 @@ class MeResponse(BaseModel):
     email_verified: bool = False
     password_changed_at: datetime | None = None
     pending_email: str | None = None  # a change of email waiting for its two codes
+    # Week 14: profile (D-076)
+    phone: str | None = None
+    job_title: str | None = None
+    theme: str = "system"
+    created_at: datetime | None = None
 
 
 class PasswordChange(BaseModel):
@@ -75,13 +82,17 @@ def me_of(user: User) -> MeResponse:
         last_login_at=user.last_login_at,
         email_verified=user.email_verified_at is not None,
         password_changed_at=user.password_changed_at,
+        phone=user.phone,
+        job_title=user.job_title,
+        theme=user.theme or "system",
+        created_at=user.created_at,
     )
 
 
 @router.post("/login", response_model=TokenResponse)
 def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], db: Db, request: Request) -> TokenResponse:
     """Standard OAuth2 password form: fields `username` (the email) and `password`."""
-    signed = AuthService(db, client_ip(request)).sign_in(form.username, form.password)
+    signed = auth_service(db, request).sign_in(form.username, form.password)
     db.commit()
     return _token(signed)
 
@@ -105,7 +116,7 @@ def logout(user: SignedInUser, db: Db, token: Annotated[str, Depends(oauth2_sche
 @router.post("/logout-everywhere", status_code=204)
 def logout_everywhere(user: SignedInUser, db: Db, request: Request) -> Response:
     """Sign out on every device (e.g. a lost phone). Sign in again afterwards."""
-    AuthService(db, client_ip(request)).sign_out_everywhere(user)
+    auth_service(db, request).sign_out_everywhere(user)
     db.commit()
     return Response(status_code=204)
 
@@ -113,7 +124,7 @@ def logout_everywhere(user: SignedInUser, db: Db, request: Request) -> Response:
 @router.post("/password", response_model=TokenResponse)
 def change_password(body: PasswordChange, user: SignedInUser, db: Db, request: Request) -> TokenResponse:
     """Change your own password. Other devices are signed out; this one gets a new token."""
-    signed = AuthService(db, client_ip(request)).change_password(
+    signed = auth_service(db, request).change_password(
         principal_of(user), body.current_password, body.new_password
     )
     db.commit()
@@ -171,8 +182,13 @@ class PasswordCheckOut(BaseModel):
     max_length: int = MAX_PASSWORD_LENGTH
 
 
-class NameIn(BaseModel):
-    name: str = Field(min_length=1, max_length=255)
+class ProfileIn(BaseModel):
+    """Week 14: any of these; a field left out is not changed, "" clears phone or job title."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    phone: str | None = Field(default=None, max_length=30)
+    job_title: str | None = Field(default=None, max_length=80)
+    theme: Literal["system", "light", "dark"] | None = None
 
 
 class EmailChangeIn(BaseModel):
@@ -248,9 +264,11 @@ def check_password(body: PasswordCheckIn, db: Db, request: Request) -> PasswordC
 
 
 @router.patch("/me", response_model=MeResponse)
-def change_my_name(body: NameIn, user: SignedInUser, db: Db, request: Request) -> MeResponse:
-    """Change your own name (shown to the team and in the audit log)."""
-    AccountService(db, client_ip(request)).change_name(principal_of(user), body.name)
+def change_my_profile(body: ProfileIn, user: SignedInUser, db: Db, request: Request) -> MeResponse:
+    """Change your own name, phone, job title or theme (shown to the team; audited)."""
+    ProfileService(db, client_ip(request)).update(
+        principal_of(user), name=body.name, phone=body.phone, job_title=body.job_title, theme=body.theme
+    )
     db.commit()
     return me_of(user)
 
@@ -275,7 +293,7 @@ def confirm_email_change(body: EmailConfirmIn, user: SignedInUser, db: Db, reque
     """Finish changing your email with both codes. Other devices are signed out; this one gets a new token."""
     service = AccountService(db, client_ip(request))
     changed = service.confirm_email_change(principal_of(user), body.code_new, body.code_old)
-    signed = AuthService(db, client_ip(request)).issue_token(changed)
+    signed = auth_service(db, request).issue_token(changed)
     db.commit()
     _wake(request)
     return _token(signed)
@@ -301,3 +319,84 @@ def confirm_verification(body: CodeIn, user: SignedInUser, db: Db, request: Requ
     AccountService(db, client_ip(request)).confirm_verification(principal_of(user), body.code)
     db.commit()
     return me_of(user)
+
+
+# ------------------------------------------------------------ Week 14: devices (D-078)
+
+
+class SessionOut(BaseModel):
+    session_id: str
+    device: str  # "Chrome on Windows"
+    ip: str | None
+    created_at: datetime
+    last_seen_at: datetime
+    expires_at: datetime
+    current: bool = False  # this device
+
+
+class SessionEndOut(BaseModel):
+    signed_out_here: bool = False
+    ended: int = 1
+
+
+@router.get("/sessions", response_model=list[SessionOut])
+def my_sessions(user: SignedInUser, db: Db, token: CurrentToken) -> list[SessionOut]:
+    """The devices you are signed in on now, this one first."""
+    current = AuthService.session_id_of(token)
+    return [SessionOut(**v.__dict__) for v in SessionService(db).live(user, current)]
+
+
+@router.delete("/sessions/{session_id}", response_model=SessionEndOut)
+def end_my_session(
+    session_id: str, user: SignedInUser, db: Db, request: Request, token: CurrentToken
+) -> SessionEndOut:
+    """Sign out one of your devices (this one too: then sign in again)."""
+    here = SessionService(db, client_ip(request)).end_own(
+        principal_of(user), user, session_id, AuthService.session_id_of(token)
+    )
+    db.commit()
+    return SessionEndOut(signed_out_here=here)
+
+
+@router.post("/sessions/end-others", response_model=SessionEndOut)
+def end_my_other_sessions(user: SignedInUser, db: Db, request: Request, token: CurrentToken) -> SessionEndOut:
+    """Sign out every device except this one."""
+    n = SessionService(db, client_ip(request)).end_others(
+        principal_of(user), user, AuthService.session_id_of(token)
+    )
+    db.commit()
+    return SessionEndOut(ended=n)
+
+
+# ------------------------------------------------------------ Week 14: your data (D-077)
+
+
+@router.get("/me/export")
+def export_my_data(user: SignedInUser, db: Db, request: Request) -> Response:
+    """Everything held about you, as a JSON file (right of access). Audited; 5 an hour."""
+    import json
+
+    RateLimiter(db).check("export:user", user.user_id, "Too many downloads. Try again in an hour.")
+    data = ProfileService(db, client_ip(request)).my_data(principal_of(user))
+    db.commit()
+    body = json.dumps(data, ensure_ascii=False, indent=2, default=str)
+    return Response(
+        body,
+        media_type="application/json",
+        headers={"Content-Disposition": 'attachment; filename="lead-desk-my-data.json"'},
+    )
+
+
+class DeleteAccountIn(BaseModel):
+    password: str = Field(max_length=200)
+    confirm: str = Field(max_length=20)  # the word DELETE
+
+
+@router.post("/me/delete", status_code=204)
+def delete_my_account(body: DeleteAccountIn, user: SignedInUser, db: Db, request: Request) -> Response:
+    """Delete your own account: you are signed out everywhere and can't sign in again."""
+    RateLimiter(db).check("delete:user", user.user_id, "Too many tries. Try again later.")
+    ProfileService(db, client_ip(request)).delete_own(principal_of(user), body.password, body.confirm)
+    db.commit()
+    _wake(request)
+    return Response(status_code=204)

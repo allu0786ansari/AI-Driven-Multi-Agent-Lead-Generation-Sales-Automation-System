@@ -32,12 +32,25 @@ def client_ip(request: Request) -> str | None:
     return request.client.host if request.client else None
 
 
+def user_agent(request: Request) -> str | None:
+    return request.headers.get("user-agent")
+
+
+def auth_service(db: Session, request: Request) -> AuthService:
+    """AuthService knowing the caller's address and browser (sessions record both, Week 14)."""
+    return AuthService(db, client_ip(request), user_agent(request))
+
+
 def get_signed_in_user(
     token: Annotated[str, Depends(oauth2_scheme)],
     db: Annotated[Session, Depends(get_db)],
+    request: Request,
 ) -> User:
     """The signed-in person, even if they still have to change a temporary password."""
-    return AuthService(db).user_from_token(token)
+    return auth_service(db, request).user_from_token(token)
+
+
+CurrentToken = Annotated[str, Depends(oauth2_scheme)]
 
 
 def get_principal(user: Annotated[User, Depends(get_signed_in_user)]) -> Principal:

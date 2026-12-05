@@ -18,6 +18,7 @@ from collections.abc import Callable
 from typing import Any
 
 from app.llm.base import ChatMessage, LLMResponse
+from app.ops.perf import RECORDER
 
 Responder = Callable[[list[ChatMessage], dict[str, Any] | None], str]
 
@@ -56,6 +57,7 @@ class FakeLLMClient:
         else:
             last_user = next((m.content for m in reversed(messages) if m.role == "user"), "")
             text = f"[fake reply] {last_user}"
+        RECORDER.observe("model", "fake", self.delay_seconds * 1000)  # Week 14: timed like a real model
         return LLMResponse(text=text, model="fake", latency_ms=int(self.delay_seconds * 1000))
 
     def health(self) -> bool:

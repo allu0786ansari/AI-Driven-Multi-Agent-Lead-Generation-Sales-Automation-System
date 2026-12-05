@@ -12,7 +12,7 @@ import type { Member } from "./Team";
 export const ALL: Permission[] = [
   "leads.view", "leads.view_all", "leads.work", "leads.assign", "leads.erase", "catalog.view", "catalog.manage",
   "templates.view", "nurture.view", "nurture.run", "settings.view", "settings.manage", "analytics.view", "costs.view",
-  "performance.own", "performance.team", "system.view", "team.manage", "audit.view", "notifications",
+  "performance.own", "performance.team", "system.view", "team.manage", "audit.view", "notifications", "data.export",
 ]; // prettier-ignore
 export const SALES: Permission[] = ["leads.view", "leads.work", "catalog.view", "templates.view", "notifications", "performance.own"];
 

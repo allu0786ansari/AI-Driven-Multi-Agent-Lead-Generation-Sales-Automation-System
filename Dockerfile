@@ -37,6 +37,9 @@ RUN useradd --uid 10001 --user-group --home-dir /app --no-create-home leadgen \
     && mkdir -p /data /exports /app/backend/data/eval/reports \
     && chown -R leadgen:leadgen /data /exports /app/backend/data
 
+# Week 14: the commit this image was built from (deploy/update.py passes it; /api/health shows it)
+ARG GIT_COMMIT=""
+ENV GIT_COMMIT=${GIT_COMMIT}
 ENV APP_ENV=production \
     DATABASE_URL=sqlite:////data/app.db \
     SHEETS_CSV_PATH=/data/leads_mirror.csv \

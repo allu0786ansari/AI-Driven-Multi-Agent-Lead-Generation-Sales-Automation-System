@@ -18,6 +18,7 @@ class AssignReason(StrEnum):
     REFERRAL = "referral"  # the customer came through the salesperson's own link
     OWNER_DEACTIVATED = "owner_deactivated"  # the owner's account was switched off
     OWNER_NOT_SALESPERSON = "owner_not_salesperson"  # the owner was made an admin
+    OWNER_DELETED = "owner_deleted"  # the owner's account was deleted (Week 14)
     MIGRATED = "migrated"  # from the Week 1-7 free-text "assigned to"
 
 

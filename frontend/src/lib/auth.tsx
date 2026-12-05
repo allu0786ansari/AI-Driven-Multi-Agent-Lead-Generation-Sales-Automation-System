@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, getToken, login as apiLogin, setToken, setUnauthorizedHandler } from "./api";
+import { applyTheme, type Theme } from "./theme";
 
 /** What the server lets each role do (backend app/domain/roles.py). */
 export type Permission =
@@ -23,7 +24,8 @@ export type Permission =
   | "system.view"
   | "team.manage"
   | "audit.view"
-  | "notifications";
+  | "notifications"
+  | "data.export";
 
 export interface Me {
   user_id: string;
@@ -37,6 +39,11 @@ export interface Me {
   business_name: string;
   product_category: string;
   last_login_at: string | null;
+  // Week 14: profile (D-076)
+  phone?: string | null;
+  job_title?: string | null;
+  theme?: Theme;
+  created_at?: string | null;
   // Week 13
   email_verified: boolean;
   password_changed_at: string | null;
@@ -106,6 +113,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     api<Me>("/api/auth/me").then(setMe, () => undefined);
   }, [token]);
 
+  // Week 14: the person's theme, on every device they sign in on.
+  useEffect(() => {
+    if (me?.theme) applyTheme(me.theme);
+  }, [me?.theme]);
+
   const signIn = useCallback(
     async (email: string, password: string) => {
       const t = await apiLogin(email, password);
@@ -164,22 +176,26 @@ function rememberSessionEnded(path: string): void {
 }
 
 /** The page the person was on when their session ended (null if it didn't end that way).
- *  Removed from storage (a reload later doesn't show it again) but kept until the next sign-in. */
+ *  Kept until the next sign-in, also across a reload of the sign-in page (Week 14: the page can
+ *  notice the ended session itself just before it is reloaded). */
 export function takeEndedSession(): string | null {
   try {
     const path = sessionStorage.getItem(ENDED);
-    if (path !== null) {
-      sessionStorage.removeItem(ENDED);
-      endedPath = path;
-    }
+    if (path !== null) endedPath = path;
   } catch {
     /* private mode */
   }
   return endedPath;
 }
 
+/** Signing in: the next sign-in page starts without the note. */
 export function clearEndedSession(): void {
   endedPath = null;
+  try {
+    sessionStorage.removeItem(ENDED);
+  } catch {
+    /* private mode */
+  }
 }
 
 /** Only paths inside the dashboard ("/leads/x"), never "//evil.com" or a full URL. */

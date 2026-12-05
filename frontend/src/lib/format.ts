@@ -51,6 +51,7 @@ export const ASSIGN_REASON: Record<string, string> = {
   referral: "Came through their own link",
   owner_deactivated: "Owner deactivated: back to the queue",
   owner_not_salesperson: "Owner became an admin: back to the queue",
+  owner_deleted: "Owner's account was deleted: back to the queue",
   migrated: "From the old \"assigned to\" field",
 };
 

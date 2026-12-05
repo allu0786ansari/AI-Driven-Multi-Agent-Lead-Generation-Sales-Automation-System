@@ -186,7 +186,7 @@ python -m scripts.load_catalog
 **What you should see:**
 - **The first command** creates the database `backend\data\app.db`. It prints one line per
   database version. The last is:
-  `Running upgrade 0012 -> 0013, outbound_emails, user_tokens, rate_limit_hits ...`
+  `Running upgrade 0013 -> 0014, user_sessions, error_groups, error_events, perf_buckets ...`
 - **The second command** prints:
   `Created user owner@store.test (admin of a new business, business_id=...)`.
 - **The third command** prints:
@@ -208,7 +208,7 @@ python -m pytest
 ```
 
 This takes about 4 minutes. Rows of dots appear while it runs. The last line must say
-**`631 passed in ...`**. The tests use their own temporary databases, so your `app.db` is not
+**`684 passed in ...`**. The tests use their own temporary databases, so your `app.db` is not
 touched.
 
 ---
@@ -225,7 +225,7 @@ npm run build
 **What you should see:**
 - **`npm ci`** (1-2 minutes): `added 150 packages ...` and `found 0 vulnerabilities`. Warnings
   marked `npm warn` are fine.
-- **`npm test`**: `Test Files  6 passed (6)` and `Tests  90 passed (90)`.
+- **`npm test`**: `Test Files  7 passed (7)` and `Tests  102 passed (102)`.
 - **`npm run build`**: ends with `✓ built in ...`. This writes the finished dashboard to
   `frontend\dist`, which the server shows to the browser.
 
@@ -248,7 +248,7 @@ before real customers can use it: test mode, the test model, no off-site backups
 the log, and no uptime monitor.
 
 Now open **http://127.0.0.1:8000** in Chrome or Edge and sign in with `owner@store.test` /
-`sandbox-pass-123`.
+`sandbox-pass-123`. An admin starts on the **Overview** page. Click **Leads**.
 
 The Leads page is still empty. Next you fill it.
 
@@ -293,9 +293,10 @@ Keep this second window open. It is the "customer's phone" for the rest of the t
 
 ## 9. Browser tests (automatic)
 
-This step is optional, but recommended. It is best done now, on fresh demo data. 24 tests click
+This step is optional, but recommended. It is best done now, on fresh demo data. 28 tests click
 through the dashboard in a real Chrome and check:
 - signing in, inviting a person, forgot password and change of email (through the test mailbox);
+- the Overview, signing out another device, downloading your data, error tracking and performance;
 - the leads inbox and replying;
 - products, settings, the team and the audit log;
 - the System page and the go-live checklist;
@@ -312,7 +313,7 @@ npm run e2e
 
 - `npx playwright install chromium` downloads a test copy of Chromium (about 150 MB), once per
   computer.
-- `npm run e2e` takes about 3-5 minutes. It ends with **`24 passed`**.
+- `npm run e2e` takes about 4-6 minutes. It ends with **`28 passed`**.
 
 The tests leave changes you will see in step 10:
 - Vikram Nair's personal data is erased (the "erase on request" test);
@@ -399,7 +400,17 @@ The server runs in the first window. The second window is the customer.
     settings. Fill in **Settings → Privacy notice** and see it change. On a lead, an admin can
     **Download their data**.
 
-13. **On a phone.** Make the browser window narrow (or press F12 → device toolbar). The navigation
+13. **Overview, devices, errors** (Week 14).
+    - **Overview** (the first page for admins) lists what needs you now, today's numbers, the team
+      and the system.
+    - **You page → Where you're signed in:** open http://127.0.0.1:8000 in a second browser (or a
+      private window), sign in, and the list shows two devices. **Sign out** the other one, then
+      refresh that window: it is back at the sign-in page.
+    - **You page → Download my data** and the theme (light, dark, like the device).
+    - **Settings → Errors** and **Settings → Performance:** every error, grouped, and how fast the
+      dashboard answers. **Settings → Export data** downloads everything as a ZIP.
+
+14. **On a phone.** Make the browser window narrow (or press F12 → device toolbar). The navigation
     moves to the bottom, as on a phone.
 
     Real phone notifications need the server on **https**, so they cannot be tried on
@@ -550,6 +561,8 @@ Paths such as `C:\lead-desk\backend` become `~/lead-desk/backend` (or wherever y
 | `pip install` fails with `Microsoft Visual C++ 14.0 is required` or `Failed building wheel` | A package had to be compiled because there is no ready-made one for your Python. Use 64-bit Python 3.13 from python.org (on a Windows ARM laptop: 3.13 or newer) |
 | `Database tables not found or out of date. Run: alembic upgrade head` | Run `python -m alembic upgrade head` in the `backend` folder |
 | `Password ...` refused by `create_user` | Use the password from this guide, or one of 15-128 characters that is not a common password and not the email |
+| After signing in you see "Overview", not the leads | Week 14: admins start on the Overview. Click **Leads** in the menu |
+| A yellow "Staging" bar at the top | `APP_ENV=staging` is set in backend\.env. For the office PC use `development` (the default) |
 | A new password is refused with "at least 15 characters" | New passwords need 15 or more (Week 13). Use a short phrase of 3-4 words. Existing passwords keep working |
 | An invitation or reset code doesn't appear | In test mode it is in the test mailbox: http://127.0.0.1:8000/mailbox. Wait up to 5 seconds (the worker sends it) and press **Refresh** |
 | `Too many requests` | Forgot password and codes are limited (5 an hour per email). Wait, or start from scratch (step 11) |
@@ -573,8 +586,8 @@ steps 2-9 of this guide on a Windows machine, in Windows PowerShell 5.1, with Py
 3.15, and every run gives:
 - the install from `requirements-dev.lock`, with `pip check` clean;
 - the database, the account and the catalog;
-- `631 passed` (backend), `90 passed` (dashboard) and the build;
-- 8 demo customers and `24 passed` (browser tests).
+- `684 passed` (backend), `102 passed` (dashboard) and the build;
+- 8 demo customers and `28 passed` (browser tests).
 
 The only stand-in is Notepad: the three `.env` edits are made by a script.
 

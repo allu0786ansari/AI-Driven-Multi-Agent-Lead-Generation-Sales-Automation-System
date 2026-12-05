@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
+from datetime import timedelta
 from functools import lru_cache
 
 import jwt
@@ -20,13 +22,15 @@ from app.auth.security import (
 from app.config import get_settings
 from app.db.base import utcnow
 from app.db.enums import SignInOutcome
-from app.db.models import RevokedToken, User
+from app.db.models import RevokedToken, User, UserSession
 from app.domain.audit import AuditAction
 from app.domain.errors import AuthenticationFailed, RuleViolation, TooManyAttempts
 from app.domain.principal import Principal
 from app.domain.sign_in import POLICY, minutes_text
 from app.repositories.users import UserRepository
+from app.services import sessions
 from app.services.audit import AuditService
+from app.services.sessions import SessionService
 from app.services.sign_in_guard import SignInGuard
 
 _BAD_LOGIN = "Incorrect email or password"
@@ -52,16 +56,34 @@ def principal_of(user: User) -> Principal:
 
 
 class AuthService:
-    def __init__(self, session: Session, ip: str | None = None) -> None:
+    def __init__(self, session: Session, ip: str | None = None, user_agent: str | None = None) -> None:
         self._session = session
         self._ip = ip
+        self._ua = user_agent
+
+    @property
+    def sessions(self) -> SessionService:
+        return SessionService(self._session, self._ip, self._ua)
 
     # ------------------------------------------------------------------ tokens
 
     def issue_token(self, user: User) -> SignedIn:
+        """A new token, and a new session for this device (Week 14, D-078)."""
         minutes = get_settings().jwt_expire_minutes
-        token = create_access_token(user.user_id, version=user.token_version, expires_minutes=minutes)
+        session_id = uuid.uuid4().hex
+        token = create_access_token(
+            user.user_id, version=user.token_version, expires_minutes=minutes, token_id=session_id
+        )
+        self.sessions.start(user, session_id, utcnow() + timedelta(minutes=minutes))
         return SignedIn(user, token, minutes * 60)
+
+    @staticmethod
+    def session_id_of(token: str) -> str | None:
+        """The session ID in a token ("jti"), or None if the token can't be read."""
+        try:
+            return decode_access_token(token).token_id
+        except jwt.PyJWTError:
+            return None
 
     def user_from_token(self, token: str) -> User:
         """The signed-in person, or AuthenticationFailed.
@@ -80,10 +102,15 @@ class AuthService:
         if (
             user is None
             or not user.is_active
+            or user.deleted_at is not None
             or not user.business.is_active
             or claims.version != user.token_version
         ):
             raise AuthenticationFailed(_BAD_TOKEN)
+        if claims.token_id and not self.sessions.check(
+            user, claims.token_id, claims.version, claims.expires_at
+        ):
+            raise AuthenticationFailed(_BAD_TOKEN)  # Week 14: this device was signed out
         return user
 
     def principal_from_token(self, token: str) -> Principal:
@@ -98,10 +125,15 @@ class AuthService:
         if claims.token_id and self._session.get(RevokedToken, claims.token_id) is None:
             expires = claims.expires_at or utcnow()
             self._session.add(RevokedToken(jti=claims.token_id, user_id=claims.subject, expires_at=expires))
+            row = self._session.get(UserSession, claims.token_id)
+            if row is not None and row.ended_at is None:
+                row.ended_at = utcnow()
+                row.ended_reason = sessions.SIGNED_OUT
             self._session.flush()
 
     def sign_out_everywhere(self, user: User) -> None:
         """Every token of this person stops working, on every device (a lost phone)."""
+        self.sessions.end_all(user, sessions.EVERYWHERE)
         user.token_version += 1
         AuditService(self._session, principal_of(user), self._ip).record(
             AuditAction.SIGNED_OUT_EVERYWHERE, target_type="user", target_id=user.user_id

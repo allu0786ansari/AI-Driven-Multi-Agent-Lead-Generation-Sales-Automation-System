@@ -10,6 +10,9 @@ logged, and alerts the admins when that is the point of it).
   retention    daily    erase customers inactive too long; delete old raw webhooks
   audit_check  daily    check the audit chain; alert at once if it was changed
   fingerprint  weekly   email the admins the audit log's fingerprint (keep the emails)
+  monitoring   15 s     write tracked errors and timings; alert on new kinds of error (Week 14)
+  perf_alerts  1 min    alert when the API is slow or events wait in the queue (Week 14)
+  monitor_prune hourly  roll minute timings into hours; forget old errors (Week 14)
 """
 
 from __future__ import annotations
@@ -22,14 +25,15 @@ from datetime import timedelta
 from typing import Any
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from app.backup import BackupError
 from app.config import get_settings
 from app.db.base import utcnow
 from app.db.models import Business
 from app.db.session import session_scope
-from app.ops import offsite, retention, status
+from app.ops import offsite, perf, retention, status, tracking
 from app.ops.alerts import system_alert
 from app.ops.crypto import BackupCryptoError
 from app.ops.errors import RECENT_ERRORS, WINDOW_SECONDS
@@ -64,6 +68,9 @@ class OpsJobs:
             Job("audit_check", lambda: 6 * 3600, self.audit_check),
             Job("fingerprint", lambda: 6 * 3600, self.weekly_fingerprint),
             Job("accounts_prune", lambda: 3600, self.accounts_prune),  # Week 13
+            Job("monitoring", lambda: 15, self.monitoring),  # Week 14 (D-079, D-080)
+            Job("perf_alerts", lambda: 60, self.perf_alerts),
+            Job("monitor_prune", lambda: 3600, self.monitor_prune),
         ]
 
     def run_due(self) -> list[str]:
@@ -74,13 +81,72 @@ class OpsJobs:
                 continue
             job.last = now
             try:
-                job.run()
+                with perf.timed("job", f"ops {job.name}"):
+                    job.run()
                 ran.append(job.name)
             except Exception:  # noqa: BLE001 - one job must not stop the others
                 log.exception("ops job failed", extra={"job": job.name})
         return ran
 
     # ------------------------------------------------------------------ jobs
+
+    def monitoring(self) -> None:
+        with session_scope() as s:
+            record_monitoring(s)
+
+    def monitor_prune(self) -> None:
+        from app.services import sessions
+
+        with session_scope() as s:
+            perf.rollup(s)
+            tracking.prune(s)
+            sessions.prune(s)
+
+    def perf_alerts(self) -> None:
+        """Slow answers (p95 over 10 minutes) or a backed-up event queue: tell the admins."""
+        from app.db.enums import EventStatus
+        from app.db.models import InboundEvent
+
+        settings = get_settings()
+        now = utcnow()
+        with session_scope() as s:
+            record_monitoring(s)
+            recent = perf.overall(s, "http", now - timedelta(minutes=10))
+            p95 = recent.percentile(95)
+            if recent.count >= settings.perf_alert_min_requests and p95 and p95 > settings.perf_slow_ms:
+                slow = sorted(
+                    perf.by_name(s, "http", now - timedelta(minutes=10)).items(),
+                    key=lambda kv: -(kv[1].percentile(95) or 0),
+                )[:3]
+                lines = "\n".join(
+                    f"- {name}: p95 {st.percentile(95):.0f} ms ({st.count} requests)" for name, st in slow
+                )
+                system_alert(
+                    s,
+                    "slow",
+                    "The dashboard is slow",
+                    f"95% of requests in the last 10 minutes took up to {p95:.0f} ms "
+                    f"(the limit is {settings.perf_slow_ms:.0f} ms). The slowest:\n{lines}\n\n"
+                    "Settings -> Performance shows when it started. A busy AI model or a full disk "
+                    "are the usual causes.",
+                    every=timedelta(hours=1),
+                )
+            oldest = s.scalar(
+                select(func.min(InboundEvent.received_at)).where(
+                    InboundEvent.status.in_([EventStatus.PENDING, EventStatus.RETRY])
+                )
+            )
+            if oldest is not None and now - oldest > timedelta(minutes=settings.queue_alert_minutes):
+                waiting = int((now - oldest).total_seconds() // 60)
+                system_alert(
+                    s,
+                    "queue",
+                    "Customers' messages are waiting",
+                    f"The oldest message from Meta has waited {waiting} minutes to be handled. "
+                    "Customers may not be getting answers. Settings -> System shows whether the "
+                    "background worker and the AI model are working.",
+                    every=timedelta(hours=1),
+                )
 
     def accounts_prune(self) -> None:
         """Old test-mailbox emails, sent emails after 30 days, spent codes and rate-limit rows."""
@@ -199,3 +265,13 @@ class OpsJobs:
                 )
                 sent += 1
             status.write(s, "fingerprint_sent", businesses=sent)
+
+
+def record_monitoring(session: Session) -> None:
+    """Write waiting errors and timings; alert the admins about new kinds of error (D-079)."""
+    perf.flush(session)
+    for group, why in tracking.TRACKER.flush(session):
+        if group.status == "ignored":
+            continue
+        title, body = tracking.alert_text(group, why)
+        system_alert(session, f"error:{group.fingerprint[:24]}", title, body)

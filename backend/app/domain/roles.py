@@ -38,6 +38,8 @@ class Permission(StrEnum):
     AUDIT_VIEW = "audit.view"
     # Everyone
     NOTIFICATIONS = "notifications"
+    # Week 14 (D-077): download everything the business holds, as a ZIP
+    DATA_EXPORT = "data.export"
 
 
 # Week 8 (D-045): a salesperson works in their own space - their leads, their results.

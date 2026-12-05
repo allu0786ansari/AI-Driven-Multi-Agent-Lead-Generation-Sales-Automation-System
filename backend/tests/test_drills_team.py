@@ -36,11 +36,16 @@ PUBLIC = {
     ("POST", "/api/auth/invite/accept"), ("POST", "/api/auth/password-check"),
     ("GET", "/api/mailbox"),  # 404 unless the test mailbox is on (never in production)
     ("GET", "/api/privacy"),  # the privacy notice is for customers
+    # Week 14: dashboard errors and page-load times (the sign-in pages can fail too; no secrets)
+    ("POST", "/api/client-errors"), ("POST", "/api/client-metrics"),
 }  # fmt: skip
 SIGNED_IN_ANY = {
     ("GET", "/api/auth/me"), ("POST", "/api/auth/password"),
     ("PATCH", "/api/auth/me"), ("POST", "/api/auth/email"), ("POST", "/api/auth/email/confirm"),  # Week 13
     ("POST", "/api/auth/email/verify"), ("POST", "/api/auth/email/verify/confirm"),
+    # Week 14: your own devices, your own data, your own account
+    ("GET", "/api/auth/sessions"), ("DELETE", "/api/auth/sessions/{session_id}"),
+    ("POST", "/api/auth/sessions/end-others"), ("GET", "/api/auth/me/export"), ("POST", "/api/auth/me/delete"),
 }  # fmt: skip
 # Week 11: these end the session they are called with; checked signed-out here, signed-in in test_week11.
 SIGN_OUT = {("POST", "/api/auth/logout"), ("POST", "/api/auth/logout-everywhere")}

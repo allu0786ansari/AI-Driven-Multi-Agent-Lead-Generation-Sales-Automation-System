@@ -32,8 +32,10 @@
   color-scheme: light;
 }
 
+/* Week 14 (D-076): the theme follows the device unless the person chose one on the You page
+   (data-theme on <html>). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --steel: #0f1a21;
     --sheet: #16232c;
     --sheet-2: #1d2c36;
@@ -57,6 +59,31 @@
     --chart: #4f8fcf;
     color-scheme: dark;
   }
+}
+
+:root[data-theme="dark"] {
+  --steel: #0f1a21;
+  --sheet: #16232c;
+  --sheet-2: #1d2c36;
+  --ink: #e3eaef;
+  --ink-2: #a9b8c3;
+  --ink-3: #97a7b2; /* 4.6:1 or more on every dark background (Week 13) */
+  --rule: #2b3b46;
+  --cold: #7fa6c8;
+  --warm: #ebb543;
+  --hot: #e5553b;
+  --ok: #46b383;
+  --danger: #ef6a55;
+  --hot-text: #f2836d;
+  --warm-text: #ebb543;
+  --cold-text: #7fa6c8;
+  --ok-text: #46b383;
+  --wa: #3fb37f;
+  --ig: #d4589c;
+  --fb: #5b8ff0;
+  --focus: #7fb0ff;
+  --chart: #4f8fcf;
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -88,6 +115,15 @@ html,
 body,
 #root {
   height: 100%;
+}
+
+/* Week 14: banners (staging) take their own row above the dashboard. */
+#root {
+  display: flex;
+  flex-direction: column;
+}
+#root > * {
+  flex-shrink: 0;
 }
 
 body {

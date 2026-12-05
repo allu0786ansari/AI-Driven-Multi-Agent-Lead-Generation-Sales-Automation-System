@@ -1981,3 +1981,111 @@ set.
 
 Two-factor sign-in for admins and an idle timeout (ASVS Level 2), an outside penetration test, and
 a lawyer's review of the privacy notice (release_checklist.md).
+
+---
+
+## Week 14 - Reliable, manageable, user-friendly: the product checklist (2026-12-08) - branch `week-14`
+
+**The request:** go through the second checklist (profiles, deletion and export, sessions, admin
+dashboard, RBAC, email and in-app notifications, error tracking, performance monitoring, CI/CD,
+tests, dependency scanning, rollback, responsive UI, accessibility, audit logs, staging) and build
+whatever is missing, completely.
+
+**The result:** all 17 are in place.
+- 7 were already complete.
+- 4 were completed: profiles, CI/CD, scanning, rollback.
+- 6 were built: deletion and export, sessions, Overview, error tracking, performance monitoring,
+  staging.
+
+[docs/product_checklist.md](product_checklist.md) maps each one to its evidence. Decisions
+D-076 to D-084.
+
+### What was built
+
+| Area | Where | Notes |
+|---|---|---|
+| Signed-in devices | You page; Team -> devices | Every sign-in a session (`user_sessions`, the token's `jti`): browser, address, last use; sign out one, the others, everywhere; admins too |
+| Profile | You page | Phone, job title, theme (light / dark / like the device, saved on the account) |
+| Your data | You page -> Download my data | One JSON file of everything held about you; audited |
+| Delete account | You page; Team -> Delete account | Anonymised ("Deleted user"), signed out, leads back to the queue, an email to the old address; the address is free again |
+| Export data | Settings -> Export data | Every table of the business as CSV in a ZIP; no secrets; audited |
+| Overview | first page for admins | Needs attention now, today, the team (who is active), the system |
+| Errors | Settings -> Errors | Server, worker and browser errors grouped by fingerprint; resolve / ignore; "came back"; alert per new kind |
+| Performance | Settings -> Performance; `/metrics` | Request, worker, model and page-load timings (Core Web Vitals) as histograms; slow and queue alerts; Prometheus format with a token |
+| Staging | `APP_ENV=staging`, `STAGING=1 install.sh`, `scripts.staging_refresh` | Banner, noindex, never live Meta; filled from an anonymised production backup |
+| CD | `.github/workflows/cd.yml`, `deploy/cd_deploy.sh`, `deploy/smoke.py` | main -> staging after CI; production by hand with approval; smoke test; rollback on failure |
+| Rollback | `deploy/update.py --rollback`, `--history`, `scripts/schema.py` | Steps the schema back with the newer code, keeps the data written since |
+| Scanning | `.github/dependabot.yml`, `.github/workflows/security.yml`, dependency review in CI | Weekly PRs, a Monday scan, PRs can't add a highly vulnerable dependency |
+| Database | migration `0014` | `user_sessions`, `error_groups`, `error_events`, `perf_buckets`; users.phone, job_title, theme, deleted_at |
+
+### Test results (sandbox)
+
+- **Backend:** `pytest` **684 passed** (631 before Week 14; 47 in `test_week14.py` and 6 more
+  in `test_deploy_update.py`). `ruff` clean. Migration
+  0014 checked against the models (`alembic check`), and downgrade then upgrade works.
+- **Dashboard:** typecheck clean, **102 unit tests passed** (90 + 12 in `week14.test.tsx`).
+  No new npm packages: Web Vitals are measured with the browser's own PerformanceObserver.
+- **Browser tests:** **28 passed**.
+  - 4 new:
+    - the Overview;
+    - signing out another real browser from the You page;
+    - Download my data;
+    - a real dashboard error showing up on Settings -> Errors, then resolved.
+  - The Overview and the three new Settings sections are in the 8-size and axe audits: 0
+    violations.
+- **Found while building:**
+  - an admin now starts on Overview, so the browser tests' sign-in step goes to the leads after
+    it;
+  - the chart slots were aligned to round times;
+  - `Python-urllib` and other script clients are named "A script or app";
+  - the first Windows CI run showed long Windows paths pushing a stack trace past the
+    8,000-character cap, so its start was cut. Long traces now keep their first quarter and their
+    end;
+  - a second Windows run showed the "Your session ended" note missing after a reload. The page
+    had noticed the ended session itself just before the reload and already used the note up. The
+    note now stays until the next sign-in, and the browser test reloads twice;
+  - dependency review needs GitHub's dependency graph, which is off on this repository. The job
+    says so and passes until it is turned on (Settings -> Code security);
+  - checking the zip showed an update test writing a made-up entry into the real
+    `deploy/.deploy-history.json` (a dataclass default fixed at import). That file could have
+    misled a later `--rollback`. The default is now read when an Updater is made, and a test
+    makes sure tests never touch the real file.
+
+### Run it (Windows, PowerShell)
+
+From a fresh copy, follow [Setup_Command.md](../Setup_Command.md). On an existing Week 13 copy:
+
+```powershell
+cd C:\lead-desk\backend
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.lock
+python -m alembic upgrade head          # ... 0013 -> 0014, user_sessions, error_groups ...
+python -m pytest                        # 684 passed
+cd ..\frontend
+npm ci
+npm test                                # 102 passed
+npm run build
+cd ..\backend
+python -m uvicorn app.main:app
+```
+
+Then, in the browser:
+1. Sign in as the admin: you start on **Overview**.
+2. **You page -> Where you're signed in:** sign in from a second browser too, then sign that one
+   out from here. Try **Download my data** and the theme.
+3. **Settings -> Errors**, **Performance**, **Export data**.
+4. **Team:** each person's devices; **Delete account** on a test person.
+
+Browser tests (server running, demo loaded): `cd ..\frontend; npm run e2e` -> **28 passed**.
+
+**For a real server:**
+- `python3 deploy/update.py` as before. From now on, `python3 deploy/update.py --rollback` can
+  go back later.
+- Staging, CD and `METRICS_TOKEN` are optional: deployment.md, "Staging" and "CI/CD".
+
+### Still open
+
+- From Week 13: two-factor sign-in for admins and an idle timeout (ASVS Level 2), an outside
+  penetration test, and a lawyer's review of the privacy notice.
+- New: a manual check with a screen reader before a public launch.
+- The business: the SSH key and addresses for CD, if it wants automatic deployments.

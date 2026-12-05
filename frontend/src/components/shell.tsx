@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, Bell, History, LogOut, MessagesSquare, Package, ShieldCheck, SlidersHorizontal, Trophy, UserRound, Users } from "lucide-react";
+import { BarChart3, Bell, History, LayoutDashboard, LogOut, MessagesSquare, Package, ShieldCheck, SlidersHorizontal, Trophy, UserRound, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { api } from "../lib/api";
@@ -24,6 +24,7 @@ export function visibleNav(can: (p: Permission) => boolean): NavItem[] {
 
 /** Week 8: admins and salespeople have different pages; each item is shown to whoever has its permission. */
 export const NAV: NavItem[] = [
+  { to: "/overview", label: "Overview", icon: LayoutDashboard, permission: "analytics.view" }, // Week 14: admins
   { to: "/leads", label: "Leads", icon: MessagesSquare, badge: "needs" },
   { to: "/alerts", label: "Alerts", icon: Bell, badge: "alerts" },
   { to: "/me", label: "My performance", icon: Trophy, permission: "performance.own", hideWith: "performance.team" },
@@ -82,7 +83,7 @@ export function Shell({ live }: { live: LiveState }) {
   );
 
   return (
-    <div className="flex h-full flex-col md:flex-row">
+    <div className="flex min-h-0 flex-1 flex-col md:flex-row">
       <nav className="hidden w-56 shrink-0 flex-col border-r border-rule bg-sheet md:flex" aria-label="Main">
         <div className="flex items-center gap-2.5 px-5 pt-5 pb-6">
           <img src="/favicon.svg" alt="" className="size-7" />

@@ -208,7 +208,7 @@ python -m pytest
 ```
 
 This takes about 4 minutes. Rows of dots appear while it runs. The last line must say
-**`683 passed in ...`**. The tests use their own temporary databases, so your `app.db` is not
+**`684 passed in ...`**. The tests use their own temporary databases, so your `app.db` is not
 touched.
 
 ---
@@ -586,7 +586,7 @@ steps 2-9 of this guide on a Windows machine, in Windows PowerShell 5.1, with Py
 3.15, and every run gives:
 - the install from `requirements-dev.lock`, with `pip check` clean;
 - the database, the account and the catalog;
-- `683 passed` (backend), `102 passed` (dashboard) and the build;
+- `684 passed` (backend), `102 passed` (dashboard) and the build;
 - 8 demo customers and `28 passed` (browser tests).
 
 The only stand-in is Notepad: the three `.env` edits are made by a script.

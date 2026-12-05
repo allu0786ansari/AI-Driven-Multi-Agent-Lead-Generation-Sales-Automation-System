@@ -2020,8 +2020,8 @@ D-076 to D-084.
 
 ### Test results (sandbox)
 
-- **Backend:** `pytest` **683 passed** (631 before Week 14; 47 in `test_week14.py` and 5 more
-  rollback tests in `test_deploy_update.py`). `ruff` clean. Migration
+- **Backend:** `pytest` **684 passed** (631 before Week 14; 47 in `test_week14.py` and 6 more
+  in `test_deploy_update.py`). `ruff` clean. Migration
   0014 checked against the models (`alembic check`), and downgrade then upgrade works.
 - **Dashboard:** typecheck clean, **102 unit tests passed** (90 + 12 in `week14.test.tsx`).
   No new npm packages: Web Vitals are measured with the browser's own PerformanceObserver.
@@ -2045,7 +2045,11 @@ D-076 to D-084.
     had noticed the ended session itself just before the reload and already used the note up. The
     note now stays until the next sign-in, and the browser test reloads twice;
   - dependency review needs GitHub's dependency graph, which is off on this repository. The job
-    says so and passes until it is turned on (Settings -> Code security).
+    says so and passes until it is turned on (Settings -> Code security);
+  - checking the zip showed an update test writing a made-up entry into the real
+    `deploy/.deploy-history.json` (a dataclass default fixed at import). That file could have
+    misled a later `--rollback`. The default is now read when an Updater is made, and a test
+    makes sure tests never touch the real file.
 
 ### Run it (Windows, PowerShell)
 
@@ -2056,7 +2060,7 @@ cd C:\lead-desk\backend
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements-dev.lock
 python -m alembic upgrade head          # ... 0013 -> 0014, user_sessions, error_groups ...
-python -m pytest                        # 683 passed
+python -m pytest                        # 684 passed
 cd ..\frontend
 npm ci
 npm test                                # 102 passed

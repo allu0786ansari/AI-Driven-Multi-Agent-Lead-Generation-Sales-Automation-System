@@ -175,7 +175,7 @@ Decisions are in [DECISIONS.md](DECISIONS.md) (D-076 to D-084 for Week 14).
 ### 11. Automated integration and E2E tests
 
 - **What there is:**
-  - **backend: 683 tests**, including real migrations, webhooks signed like Meta's, the worker
+  - **backend: 684 tests**, including real migrations, webhooks signed like Meta's, the worker
     end to end, and drills;
   - **dashboard: 102**;
   - **browser: 28**, through the real server and the production container, including 8 screen
@@ -197,7 +197,7 @@ Decisions are in [DECISIONS.md](DECISIONS.md) (D-076 to D-084 for Week 14).
   (Week 11).
 - **Manual:** `update.py --rollback`, for a problem found later. It steps the schema back and
   keeps the data written since. CD also uses it when the smoke test fails (D-083).
-- **Tested:** `test_deploy_update.py` (13 tests). CI rolls back a real deployment that had its
+- **Tested:** `test_deploy_update.py` (14 tests). CI rolls back a real deployment that had its
   own migration.
 
 ### 14. Responsive UI
@@ -237,6 +237,6 @@ Decisions are in [DECISIONS.md](DECISIONS.md) (D-076 to D-084 for Week 14).
 
 | Suite | Tests |
 |---|---|
-| Backend (pytest) | 683 |
+| Backend (pytest) | 684 |
 | Dashboard (Vitest) | 102 |
 | Browser (Playwright) | 28 |

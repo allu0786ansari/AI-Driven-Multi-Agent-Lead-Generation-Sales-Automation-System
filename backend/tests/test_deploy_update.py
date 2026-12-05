@@ -76,7 +76,6 @@ def _history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Never write the real deploy/.deploy-history.json."""
     path = tmp_path / "history.json"
     monkeypatch.setattr(update, "HISTORY", path)
-    monkeypatch.setattr(update.Updater, "history_file", path)
     return path
 
 
@@ -160,6 +159,11 @@ def test_office_pc_compose_file_without_env_file() -> None:
     assert u.update("origin/main") == 0
     assert all("--env-file" not in c for c in host.calls)
     assert f"docker compose -f docker-compose.yml build --build-arg GIT_COMMIT={NEW} app" in host.calls
+
+
+def test_tests_never_write_the_real_history(_history: Path) -> None:
+    u = update.Updater(FakeHost([]), sleep=lambda _s: None, say=lambda _m: None)
+    assert u.history_file == _history != ROOT / "deploy" / ".deploy-history.json"
 
 
 def test_dry_run_only_looks(capsys: pytest.CaptureFixture[str]) -> None:

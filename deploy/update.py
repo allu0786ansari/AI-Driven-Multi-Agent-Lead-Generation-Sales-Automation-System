@@ -91,7 +91,8 @@ class Updater:
     timeout: float = 300.0
     sleep: Callable[[float], None] = time.sleep
     say: Callable[[str], None] = print
-    history_file: Path = HISTORY
+    # Read at construction (not import), so tests that point HISTORY elsewhere never touch the real one.
+    history_file: Path = field(default_factory=lambda: HISTORY)
 
     # ------------------------------------------------------------------ helpers
 

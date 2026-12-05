@@ -466,6 +466,6 @@ jobs:
             echo "on=false" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.graph.outputs.on == 'true'
-        uses: actions/dependency-review-action@v4
+        uses: actions/dependency-review-action@v5
         with:
           fail-on-severity: high

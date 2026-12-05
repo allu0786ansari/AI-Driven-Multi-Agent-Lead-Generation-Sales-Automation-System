@@ -11,7 +11,7 @@ PyJWT[crypto]>=2.15,<3.0  # crypto: RS256 signing for the Google Sheets service 
 segno>=1.6,<2.0  # Week 8: QR codes for salespeople's WhatsApp links (pure Python)
 bcrypt>=5.0,<6.0
 httpx>=0.28,<1.0
-python-multipart>=0.0.32,<0.1
+python-multipart>=0.0.34,<0.1
 # Time zone data (Windows has no built-in IANA database; needed for Asia/Kolkata)
 tzdata>=2025.2
 # Week 11: off-site backups to S3-compatible storage (Backblaze B2, Cloudflare R2, AWS S3, Wasabi, MinIO)
